@@ -55,7 +55,17 @@ async def ai_video_google_veo_webhook(request: Request):
 async def get_frontend_config():
     # Compatibility endpoint for frontend upload mode toggle.
     disable_youtube_url = is_truthy(os.environ.get("DISABLE_YOUTUBE_URL", "false"))
-    return {"youtubeUrlEnabled": not disable_youtube_url}
+    return {
+        "youtubeUrlEnabled": not disable_youtube_url,
+        "serverKeys": {
+            "gemini": bool(os.environ.get("GEMINI_API_KEY")),
+            "openai": bool(os.environ.get("OPENAI_API_KEY")),
+            "qwen": bool(os.environ.get("QWEN_API_KEY")),
+            "elevenlabs": bool(os.environ.get("ELEVENLABS_API_KEY")),
+            "fal": bool(os.environ.get("FAL_KEY")),
+            "uploadpost": bool(os.environ.get("UPLOAD_POST_API_KEY")),
+        },
+    }
 
 
 @router.get("/api/storage/usage")

@@ -230,6 +230,7 @@ function App() {
   const [processingMedia, setProcessingMedia] = useState(null);
   const [activeTab, setActiveTab] = useState('dashboard'); // dashboard, settings
   const [jobMeta, setJobMeta] = useState({ progress_pct: 0, stage: 'queued', rendered_clips: 0, total_clips: null, eta_seconds: null, provider: null, provider_model: null });
+  const [serverKeys, setServerKeys] = useState({ gemini: false, openai: false, qwen: false, elevenlabs: false, fal: false, uploadpost: false });
   const [advancedProgress, setAdvancedProgress] = useState({
     latest: '',
     taskLabel: 'Menunggu log proses',
@@ -245,6 +246,32 @@ function App() {
 
   const [sessionRecovered, setSessionRecovered] = useState(false);
   const [showScheduleWeek, setShowScheduleWeek] = useState(false);
+  const [selectedResultClips, setSelectedResultClips] = useState({});
+  const [batchActionLoading, setBatchActionLoading] = useState(false);
+  const [batchActionMessage, setBatchActionMessage] = useState('');
+
+  useEffect(() => {
+    const loadConfig = async () => {
+      try {
+        const res = await fetch(getApiUrl('/api/config'));
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data?.serverKeys) {
+          setServerKeys({
+            gemini: !!data.serverKeys.gemini,
+            openai: !!data.serverKeys.openai,
+            qwen: !!data.serverKeys.qwen,
+            elevenlabs: !!data.serverKeys.elevenlabs,
+            fal: !!data.serverKeys.fal,
+            uploadpost: !!data.serverKeys.uploadpost,
+          });
+        }
+      } catch (_) {
+        // Non-blocking; local keys remain usable.
+      }
+    };
+    loadConfig();
+  }, []);
 
   // Sync state for original video playback
   const [syncedTime, setSyncedTime] = useState(0);
@@ -259,6 +286,66 @@ function App() {
 
   const handleClipPause = () => {
     setIsSyncedPlaying(false);
+  };
+
+  const toggleResultClipSelect = (clipIndex) => {
+    const key = `clip_${clipIndex + 1}`;
+    setSelectedResultClips((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const runResultBatchAction = async (action) => {
+    const clipIds = Object.entries(selectedResultClips).filter(([, v]) => v).map(([k]) => k);
+    if (!jobId || clipIds.length === 0) return;
+    setBatchActionLoading(true);
+    setBatchActionMessage('');
+    try {
+      let endpoint = '';
+      let payload = { job_id: jobId, clip_ids: clipIds };
+      if (action === 'approve') {
+        endpoint = '/api/batch/approve';
+        payload.approved = true;
+      } else if (action === 'subtitle') {
+        endpoint = '/api/batch/subtitle';
+        payload.preset = 'default';
+      } else if (action === 'hook') {
+        endpoint = '/api/batch/hook';
+        payload.preset = 'default';
+      } else if (action === 'publish') {
+        endpoint = '/api/batch/publish';
+        payload.api_key = uploadPostKey;
+        payload.user_id = uploadUserId;
+        payload.platforms = ['tiktok', 'instagram', 'youtube'];
+        payload.schedule_at = null;
+      } else if (action === 'schedule') {
+        endpoint = '/api/batch/publish';
+        payload.api_key = uploadPostKey;
+        payload.user_id = uploadUserId;
+        payload.platforms = ['tiktok', 'instagram', 'youtube'];
+        payload.schedule_at = new Date(Date.now() + 3600000).toISOString();
+      }
+      const res = await fetch(getApiUrl(endpoint), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.detail || 'Batch action gagal');
+      }
+      const summary = data?.summary || {};
+      setBatchActionMessage(`Sukses ${summary.success || 0} • Gagal ${summary.failed || 0} • Skip ${summary.skipped || 0}`);
+      setSelectedResultClips({});
+      if (jobId) {
+        const refreshed = await pollJob(jobId);
+        if (refreshed?.result?.clips) {
+          setResults({ ...(results || {}), clips: refreshed.result.clips });
+        }
+      }
+    } catch (e) {
+      setBatchActionMessage(`Gagal: ${e.message}`);
+    } finally {
+      setBatchActionLoading(false);
+    }
   };
 
   // Session Recovery: Restore on mount
@@ -465,7 +552,12 @@ function App() {
 
   const handleProcess = async (data) => {
     const providerKey = aiProvider === 'gemini' ? apiKey : aiProvider === 'openai' ? openaiKey : qwenKey;
-    if (!providerKey) {
+    const serverHasProviderKey = aiProvider === 'gemini'
+      ? serverKeys.gemini
+      : aiProvider === 'openai'
+        ? serverKeys.openai
+        : serverKeys.qwen;
+    if (!providerKey && !serverHasProviderKey) {
       setShowKeyModal(true);
       return;
     }
@@ -477,9 +569,9 @@ function App() {
     try {
       let body;
       const headers = { 'X-AI-Provider': aiProvider };
-      if (aiProvider === 'gemini') headers['X-Gemini-Key'] = providerKey;
-      if (aiProvider === 'openai') headers['X-OpenAI-Key'] = providerKey;
-      if (aiProvider === 'qwen') headers['X-Qwen-Key'] = providerKey;
+      if (aiProvider === 'gemini' && providerKey) headers['X-Gemini-Key'] = providerKey;
+      if (aiProvider === 'openai' && providerKey) headers['X-OpenAI-Key'] = providerKey;
+      if (aiProvider === 'qwen' && providerKey) headers['X-Qwen-Key'] = providerKey;
 
       if (data.type === 'url') {
         headers['Content-Type'] = 'application/json';
@@ -835,7 +927,7 @@ function App() {
               />
             )}
 
-            {!(aiProvider === 'gemini' ? apiKey : aiProvider === 'openai' ? openaiKey : qwenKey) && (
+            {!((aiProvider === 'gemini' ? apiKey : aiProvider === 'openai' ? openaiKey : qwenKey) || (aiProvider === 'gemini' ? serverKeys.gemini : aiProvider === 'openai' ? serverKeys.openai : serverKeys.qwen)) && (
               <button
                 onClick={() => setActiveTab('settings')}
                 className="text-xs text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 px-3 py-1 rounded-full border border-amber-500/30 transition-colors flex items-center gap-1.5"
@@ -849,7 +941,7 @@ function App() {
         </header>
 
         {/* Persistent Missing Keys Banner — visible on every screen */}
-        {!(aiProvider === 'gemini' ? apiKey : aiProvider === 'openai' ? openaiKey : qwenKey) && activeTab !== 'settings' && (
+        {!((aiProvider === 'gemini' ? apiKey : aiProvider === 'openai' ? openaiKey : qwenKey) || (aiProvider === 'gemini' ? serverKeys.gemini : aiProvider === 'openai' ? serverKeys.openai : serverKeys.qwen)) && activeTab !== 'settings' && (
           <div className="mx-6 mt-3 p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl flex items-center justify-between gap-4 shrink-0 animate-[fadeIn_0.3s_ease-out]">
             <div className="flex items-center gap-3 text-sm text-amber-200">
               <KeyRound size={16} className="shrink-0 text-amber-400" />
@@ -1256,7 +1348,7 @@ function App() {
 
           {/* View: Gallery */}
           {activeTab === 'gallery' && (
-            <Gallery />
+            <Gallery uploadPostKey={uploadPostKey} uploadUserId={uploadUserId} />
           )}
 
           {/* View: Dashboard (Idle) */}
@@ -1433,6 +1525,18 @@ function App() {
 
                 <div className="flex-1 overflow-y-auto custom-scrollbar p-1">
                   {results && results.clips && results.clips.length > 0 ? (
+                    <>
+                      {Object.values(selectedResultClips).some(Boolean) && (
+                        <div className="mb-4 rounded-xl border border-white/10 bg-white/5 p-3 flex flex-wrap items-center gap-2">
+                          <span className="text-xs text-zinc-300">{Object.values(selectedResultClips).filter(Boolean).length} clip terpilih</span>
+                          <button onClick={() => runResultBatchAction('approve')} disabled={batchActionLoading} className="px-2.5 py-1 text-xs rounded bg-emerald-500/20 text-emerald-200 border border-emerald-500/40">Approve selected</button>
+                          <button onClick={() => runResultBatchAction('subtitle')} disabled={batchActionLoading} className="px-2.5 py-1 text-xs rounded bg-yellow-500/20 text-yellow-200 border border-yellow-500/40">Apply subtitle</button>
+                          <button onClick={() => runResultBatchAction('hook')} disabled={batchActionLoading} className="px-2.5 py-1 text-xs rounded bg-orange-500/20 text-orange-200 border border-orange-500/40">Apply hook</button>
+                          <button onClick={() => runResultBatchAction('publish')} disabled={batchActionLoading || !uploadPostKey || !uploadUserId} className="px-2.5 py-1 text-xs rounded bg-blue-500/20 text-blue-200 border border-blue-500/40">Publish selected</button>
+                          <button onClick={() => runResultBatchAction('schedule')} disabled={batchActionLoading || !uploadPostKey || !uploadUserId} className="px-2.5 py-1 text-xs rounded bg-purple-500/20 text-purple-200 border border-purple-500/40">Schedule selected</button>
+                          {batchActionMessage && <span className="text-xs text-zinc-400">{batchActionMessage}</span>}
+                        </div>
+                      )}
                     <div className={`grid gap-4 pb-10 ${status === 'complete' ? 'grid-cols-1 xl:grid-cols-2' : 'grid-cols-1'}`}>
                       {results.clips.map((clip, i) => (
                         <ResultCard
@@ -1446,9 +1550,12 @@ function App() {
                           elevenLabsKey={elevenLabsKey}
                           onPlay={(time) => handleClipPlay(time)}
                           onPause={handleClipPause}
+                          selected={!!selectedResultClips[`clip_${i + 1}`]}
+                          onToggleSelect={toggleResultClipSelect}
                         />
                       ))}
                     </div>
+                    </>
                   ) : (
                     status === 'processing' ? (
                       <div className="h-full flex flex-col items-center justify-center text-zinc-500 space-y-4 opacity-50">

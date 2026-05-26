@@ -5,8 +5,23 @@ import SubtitleModal from './SubtitleModal';
 import HookModal from './HookModal';
 import TranslateModal from './TranslateModal';
 import { renderInBrowser } from '../lib/renderInBrowser';
+import { getClipTotalScore, getTopScoreComponents, getSelectionReason } from '../lib/clipScore';
+import { getClipPackage, normalizeHashtagInput, packageSourceLabel } from '../lib/platformPackages';
+import { getQaStatus, qaBadgeLabel } from '../lib/qualityGate';
 
-export default function ResultCard({ clip, index, jobId, uploadPostKey, uploadUserId, geminiApiKey, elevenLabsKey, onPlay, onPause }) {
+export default function ResultCard({
+    clip,
+    index,
+    jobId,
+    uploadPostKey,
+    uploadUserId,
+    geminiApiKey,
+    elevenLabsKey,
+    onPlay,
+    onPause,
+    selected = false,
+    onToggleSelect,
+}) {
     const [showModal, setShowModal] = useState(false);
     const [showSubtitleModal, setShowSubtitleModal] = useState(false);
     const videoRef = React.useRef(null);
@@ -35,9 +50,18 @@ export default function ResultCard({ clip, index, jobId, uploadPostKey, uploadUs
     const [editError, setEditError] = useState(null);
 
     const [clipDuration, setClipDuration] = useState(clip.end && clip.start ? clip.end - clip.start : 30);
+    const [packagePlatform, setPackagePlatform] = useState('tiktok');
+    const [packageDraft, setPackageDraft] = useState({ title: '', caption: '', hashtags: '' });
+    const [packageSource, setPackageSource] = useState('');
+    const [packageLoading, setPackageLoading] = useState(false);
 
     // Accumulate Remotion layers across operations
     const [activeLayers, setActiveLayers] = useState({ subtitles: null, hook: null, effects: null });
+    const totalScore = getClipTotalScore(clip);
+    const topComponents = getTopScoreComponents(clip?.score_breakdown, 2);
+    const selectionReason = getSelectionReason(clip);
+    const qaStatus = getQaStatus(clip);
+    const currentPackage = getClipPackage(clip, packagePlatform);
 
     // Fetch clip duration from transcript endpoint
     useEffect(() => {
@@ -60,6 +84,89 @@ export default function ResultCard({ clip, index, jobId, uploadPostKey, uploadUs
             setPostResult(null);
         }
     }, [showModal, clip]);
+
+    useEffect(() => {
+        const pkg = getClipPackage(clip, packagePlatform);
+        if (!pkg) {
+            setPackageDraft({ title: '', caption: '', hashtags: '' });
+            setPackageSource('');
+            return;
+        }
+        setPackageDraft({
+            title: String(pkg.title || ''),
+            caption: String(pkg.caption || ''),
+            hashtags: Array.isArray(pkg.hashtags) ? pkg.hashtags.join(' ') : '',
+        });
+        setPackageSource(String(pkg.source || ''));
+    }, [clip, packagePlatform]);
+
+    const handleGeneratePackage = async () => {
+        setPackageLoading(true);
+        try {
+            const res = await fetch(getApiUrl('/api/platform-packages/generate'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    job_id: jobId,
+                    clip_ids: [`clip_${index + 1}`],
+                    platforms: [packagePlatform],
+                    force_regenerate: false,
+                }),
+            });
+            if (!res.ok) throw new Error(await res.text());
+            const data = await res.json();
+            const pkg = data?.results?.[0]?.platforms?.[packagePlatform];
+            if (pkg) {
+                setPackageDraft({
+                    title: String(pkg.title || ''),
+                    caption: String(pkg.caption || ''),
+                    hashtags: Array.isArray(pkg.hashtags) ? pkg.hashtags.join(' ') : '',
+                });
+                setPackageSource(String(pkg.source || ''));
+            }
+        } catch (e) {
+            setEditError(e.message);
+            setTimeout(() => setEditError(null), 4000);
+        } finally {
+            setPackageLoading(false);
+        }
+    };
+
+    const handleSavePackage = async () => {
+        setPackageLoading(true);
+        try {
+            const res = await fetch(getApiUrl('/api/platform-packages/update'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    job_id: jobId,
+                    clip_id: `clip_${index + 1}`,
+                    platform: packagePlatform,
+                    package: {
+                        title: packageDraft.title,
+                        caption: packageDraft.caption,
+                        hashtags: normalizeHashtagInput(packageDraft.hashtags),
+                    },
+                }),
+            });
+            if (!res.ok) throw new Error(await res.text());
+            const data = await res.json();
+            const pkg = data?.package;
+            if (pkg) {
+                setPackageDraft({
+                    title: String(pkg.title || ''),
+                    caption: String(pkg.caption || ''),
+                    hashtags: Array.isArray(pkg.hashtags) ? pkg.hashtags.join(' ') : '',
+                });
+                setPackageSource(String(pkg.source || 'manual'));
+            }
+        } catch (e) {
+            setEditError(e.message);
+            setTimeout(() => setEditError(null), 4000);
+        } finally {
+            setPackageLoading(false);
+        }
+    };
 
     const handleAutoEdit = async () => {
         setIsEditing(true);
@@ -409,6 +516,19 @@ export default function ResultCard({ clip, index, jobId, uploadPostKey, uploadUs
                         Clip {index + 1}
                     </span>
                 </div>
+                <div className="absolute top-3 right-3">
+                    <button
+                        type="button"
+                        onClick={() => onToggleSelect && onToggleSelect(index)}
+                        className={`rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
+                            selected
+                                ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-200'
+                                : 'bg-black/60 border-white/20 text-zinc-200 hover:bg-black/80'
+                        }`}
+                    >
+                        {selected ? 'Terpilih' : 'Pilih'}
+                    </button>
+                </div>
 
                 {/* Auto Edit Overlay if Processing */}
                 {isEditing && (
@@ -426,6 +546,31 @@ export default function ResultCard({ clip, index, jobId, uploadPostKey, uploadUs
                     <h3 className="text-base font-bold text-white leading-tight line-clamp-2 mb-2 break-words" title={clip.video_title_for_youtube_short}>
                         {clip.video_title_for_youtube_short || "Klip Viral Berhasil Dibuat"}
                     </h3>
+                    <div className="mb-2 rounded-lg border border-white/10 bg-black/20 px-2.5 py-2">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="text-zinc-400">Score:</span>
+                            <span className="font-bold text-white">{typeof totalScore === 'number' ? totalScore : 'Unscored'}</span>
+                            {topComponents.length > 0 && (
+                                <>
+                                    <span className="text-zinc-600">•</span>
+                                    <span className="text-zinc-400">Top:</span>
+                                    <span className="text-zinc-300">
+                                        {topComponents.map((c) => `${c.label} ${c.value}`).join(' • ')}
+                                    </span>
+                                </>
+                            )}
+                            <span className="text-zinc-600">•</span>
+                            <span className="text-zinc-400">QA:</span>
+                            <span className={`font-bold ${
+                                qaStatus === 'blocked' ? 'text-red-300' : qaStatus === 'warning' ? 'text-yellow-300' : qaStatus === 'passed' ? 'text-emerald-300' : 'text-zinc-400'
+                            }`}>
+                                {qaBadgeLabel(qaStatus)}
+                            </span>
+                        </div>
+                        <p className="mt-1 text-[11px] text-zinc-500 line-clamp-1" title={selectionReason}>
+                            {selectionReason}
+                        </p>
+                    </div>
                     <div className="flex flex-wrap gap-2 text-[10px] text-zinc-500 font-mono">
                         <span className="bg-white/5 px-1.5 py-0.5 rounded border border-white/5 shrink-0">{Math.floor(clip.end - clip.start)}s</span>
                         <span className="bg-white/5 px-1.5 py-0.5 rounded border border-white/5 shrink-0">#shorts</span>
@@ -456,6 +601,55 @@ export default function ResultCard({ clip, index, jobId, uploadPostKey, uploadUs
                         <p className="text-xs text-zinc-300 line-clamp-3 hover:line-clamp-none transition-all cursor-pointer select-all break-words">
                             {clip.video_description_for_tiktok || clip.video_description_for_instagram}
                         </p>
+                    </div>
+
+                    <div className="bg-black/20 rounded-lg p-3 border border-white/5">
+                        <div className="flex items-center justify-between gap-2 mb-2">
+                            <div className="flex items-center gap-1">
+                                {['tiktok', 'instagram', 'youtube'].map((p) => (
+                                    <button
+                                        key={p}
+                                        type="button"
+                                        onClick={() => setPackagePlatform(p)}
+                                        className={`px-2 py-1 text-[10px] rounded border ${
+                                            packagePlatform === p ? 'border-primary/60 text-primary' : 'border-white/10 text-zinc-400'
+                                        }`}
+                                    >
+                                        {p === 'tiktok' ? 'TikTok' : p === 'instagram' ? 'Reels' : 'Shorts'}
+                                    </button>
+                                ))}
+                            </div>
+                            <span className="text-[10px] text-zinc-500">
+                                {packageSource ? packageSourceLabel(packageSource) : currentPackage ? packageSourceLabel(currentPackage?.source) : 'No package'}
+                            </span>
+                        </div>
+                        <input
+                            value={packageDraft.title}
+                            onChange={(e) => setPackageDraft((prev) => ({ ...prev, title: e.target.value }))}
+                            placeholder="Title"
+                            className="w-full mb-2 bg-black/40 border border-white/10 rounded px-2 py-1 text-xs text-white"
+                        />
+                        <textarea
+                            value={packageDraft.caption}
+                            onChange={(e) => setPackageDraft((prev) => ({ ...prev, caption: e.target.value }))}
+                            placeholder="Caption"
+                            rows={2}
+                            className="w-full mb-2 bg-black/40 border border-white/10 rounded px-2 py-1 text-xs text-white"
+                        />
+                        <input
+                            value={packageDraft.hashtags}
+                            onChange={(e) => setPackageDraft((prev) => ({ ...prev, hashtags: e.target.value }))}
+                            placeholder="#viral #shorts"
+                            className="w-full mb-2 bg-black/40 border border-white/10 rounded px-2 py-1 text-xs text-white"
+                        />
+                        <div className="flex gap-2">
+                            <button type="button" onClick={handleGeneratePackage} disabled={packageLoading} className="px-2 py-1 text-[10px] rounded border border-blue-500/30 text-blue-300">
+                                Generate Package
+                            </button>
+                            <button type="button" onClick={handleSavePackage} disabled={packageLoading} className="px-2 py-1 text-[10px] rounded border border-emerald-500/30 text-emerald-300">
+                                Save Edit
+                            </button>
+                        </div>
                     </div>
                 </div>
 

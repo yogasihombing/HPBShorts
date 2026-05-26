@@ -31,6 +31,15 @@ from backend.app.storage import (
     S3CompatibleStorageProvider as ModularS3CompatibleStorageProvider,
     get_ai_video_storage as modular_get_ai_video_storage,
 )
+from backend.app.services.platform_packaging import (
+    SUPPORTED_PLATFORMS as SUPPORTED_PACKAGE_PLATFORMS,
+    generate_platform_packages_for_clip,
+    normalize_platform_package,
+)
+from backend.app.services.quality_gate_v2 import (
+    evaluate_quality_gate_v2,
+    resolve_quality_gate_config,
+)
 from backend.app.providers.ai_video import (
     GoogleVeoVideoProvider as ModularGoogleVeoVideoProvider,
     get_ai_video_provider as modular_get_ai_video_provider,
@@ -409,6 +418,11 @@ def _read_draft_from_disk(job_id: str) -> Optional[Dict]:
         "clips": clips,
         "missing_clips": missing_clips,
         "cost_analysis": data.get("cost_analysis"),
+        "clip_provider_primary": data.get("clip_provider_primary"),
+        "clip_provider_attempts": data.get("clip_provider_attempts"),
+        "clip_provider_used": data.get("clip_provider_used"),
+        "clip_provider_fallback_reason": data.get("clip_provider_fallback_reason"),
+        "clip_provider_error_summary": data.get("clip_provider_error_summary"),
         "updated_at": updated_at,
         "created_at": created_at,
     }
@@ -1550,7 +1564,17 @@ async def run_job(job_id, job_data):
 
 @app.get("/api/config")
 async def get_config():
-    return {"youtubeUrlEnabled": not DISABLE_YOUTUBE_URL}
+    return {
+        "youtubeUrlEnabled": not DISABLE_YOUTUBE_URL,
+        "serverKeys": {
+            "gemini": bool(os.environ.get("GEMINI_API_KEY")),
+            "openai": bool(os.environ.get("OPENAI_API_KEY")),
+            "qwen": bool(os.environ.get("QWEN_API_KEY")),
+            "elevenlabs": bool(os.environ.get("ELEVENLABS_API_KEY")),
+            "fal": bool(os.environ.get("FAL_KEY")),
+            "uploadpost": bool(os.environ.get("UPLOAD_POST_API_KEY")),
+        },
+    }
 
 
 @app.get("/api/storage/usage")
@@ -1606,11 +1630,11 @@ async def process_endpoint(
         raise HTTPException(status_code=400, detail="Unsupported AI provider. Use 'gemini', 'openai', or 'qwen'.")
 
     if ai_provider == "gemini":
-        provider_key = x_gemini_key
+        provider_key = x_gemini_key or os.environ.get("GEMINI_API_KEY")
     elif ai_provider == "qwen":
-        provider_key = x_qwen_key
+        provider_key = x_qwen_key or os.environ.get("QWEN_API_KEY")
     else:
-        provider_key = x_openai_key
+        provider_key = x_openai_key or os.environ.get("OPENAI_API_KEY")
 
     ack_flag = str(acknowledged).lower() in ("1", "true", "yes")
 
@@ -3559,6 +3583,190 @@ class SocialPostRequest(BaseModel):
 import httpx
 
 
+class BatchApproveRequest(BaseModel):
+    job_id: str
+    clip_ids: List[str]
+    approved: bool = True
+
+
+class BatchSubtitleRequest(BaseModel):
+    job_id: str
+    clip_ids: List[str]
+    preset: str = "default"
+
+
+class BatchHookRequest(BaseModel):
+    job_id: str
+    clip_ids: List[str]
+    preset: str = "default"
+
+
+class BatchPublishRequest(BaseModel):
+    job_id: str
+    clip_ids: List[str]
+    api_key: str
+    user_id: str
+    platforms: List[str]
+    schedule_at: Optional[str] = None
+    idempotency_key: Optional[str] = None
+
+
+class PlatformPackagesGenerateRequest(BaseModel):
+    job_id: str
+    clip_ids: List[str]
+    platforms: List[str] = ["tiktok", "instagram", "youtube"]
+    force_regenerate: bool = False
+
+
+class PlatformPackagesUpdateRequest(BaseModel):
+    job_id: str
+    clip_id: str
+    platform: str
+    package: Dict[str, Any]
+
+
+_BATCH_SUBTITLE_PRESETS: Dict[str, Dict[str, Any]] = {
+    "default": {
+        "position": "bottom",
+        "font_size": 16,
+        "font_name": "Verdana",
+        "font_color": "#FFFFFF",
+        "border_color": "#000000",
+        "border_width": 2,
+        "bg_color": "#000000",
+        "bg_opacity": 0.0,
+    },
+    "bold": {
+        "position": "bottom",
+        "font_size": 20,
+        "font_name": "Arial",
+        "font_color": "#FFFFFF",
+        "border_color": "#000000",
+        "border_width": 3,
+        "bg_color": "#000000",
+        "bg_opacity": 0.2,
+    },
+}
+
+_BATCH_HOOK_PRESETS: Dict[str, Dict[str, Any]] = {
+    "default": {"text": "HOOK", "position": "top", "size": "M"},
+    "bold": {"text": "HOOK", "position": "top", "size": "L"},
+}
+
+_SUPPORTED_BATCH_PLATFORMS = {"tiktok", "instagram", "youtube"}
+
+
+def _normalize_clip_ids(raw_clip_ids: Any) -> List[str]:
+    if not isinstance(raw_clip_ids, list):
+        raise HTTPException(status_code=422, detail="clip_ids harus berupa list")
+    deduped: List[str] = []
+    seen = set()
+    for raw in raw_clip_ids:
+        clip_id = str(raw or "").strip()
+        if not clip_id or clip_id in seen:
+            continue
+        seen.add(clip_id)
+        deduped.append(clip_id)
+    if not deduped:
+        raise HTTPException(status_code=422, detail="clip_ids wajib diisi")
+    return deduped
+
+
+def _clip_index_from_clip_id(clip_id: str) -> Optional[int]:
+    value = str(clip_id or "").strip().lower()
+    if value.startswith("clip_"):
+        value = value[5:]
+    if value.isdigit():
+        idx = int(value)
+        if idx > 0:
+            idx -= 1
+        return idx
+    return None
+
+
+def _safe_error_reason(exc: Exception) -> str:
+    if isinstance(exc, HTTPException):
+        detail = exc.detail
+        if isinstance(detail, dict):
+            return str(detail.get("message") or detail.get("error") or "request_failed")
+        return str(detail)
+    return str(exc) or exc.__class__.__name__
+
+
+def _append_batch_history(data: Dict[str, Any], entry: Dict[str, Any]) -> None:
+    history = data.get("batch_action_history")
+    if not isinstance(history, list):
+        history = []
+    history.append(entry)
+    data["batch_action_history"] = history
+
+
+def _batch_summary(results: List[Dict[str, Any]]) -> Dict[str, int]:
+    summary = {"success": 0, "failed": 0, "skipped": 0}
+    for item in results:
+        status = str(item.get("status") or "").lower()
+        if status in summary:
+            summary[status] += 1
+        else:
+            summary["skipped"] += 1
+    return summary
+
+
+def _load_batch_context(job_id: str):
+    safe_job_id = os.path.basename(job_id or "")
+    if safe_job_id != (job_id or ""):
+        raise HTTPException(status_code=400, detail="Invalid job_id")
+    output_dir = os.path.join(OUTPUT_DIR, safe_job_id)
+    if not os.path.isdir(output_dir):
+        raise HTTPException(status_code=404, detail="Job output folder not found")
+    metadata_path = _pick_latest_metadata_path(output_dir)
+    with open(metadata_path, "r") as f:
+        data = json.load(f)
+    clips = data.get("shorts", [])
+    if not isinstance(clips, list):
+        clips = []
+    mem_job = jobs.get(safe_job_id)
+    return safe_job_id, output_dir, metadata_path, data, clips, mem_job
+
+
+def _resolve_batch_clip_indexes(clips: List[Dict[str, Any]], clip_ids: List[str]):
+    resolved: List[Tuple[str, int]] = []
+    not_found: List[str] = []
+    for clip_id in clip_ids:
+        clip_index = _clip_index_from_clip_id(clip_id)
+        if clip_index is None or clip_index < 0 or clip_index >= len(clips):
+            not_found.append(clip_id)
+            continue
+        resolved.append((clip_id, clip_index))
+    return resolved, not_found
+
+
+def _normalize_platform_list(platforms: List[str], allowed: set[str]) -> List[str]:
+    out: List[str] = []
+    seen = set()
+    for raw in platforms or []:
+        name = str(raw or "").strip().lower()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        if name in allowed:
+            out.append(name)
+    return out
+
+
+def _merge_caption_and_hashtags(caption: str, hashtags: List[str]) -> str:
+    clean_caption = str(caption or "").strip()
+    tags = [str(t or "").strip() for t in hashtags or [] if str(t or "").strip()]
+    if not tags:
+        return clean_caption
+    suffix = " ".join(tags)
+    if not clean_caption:
+        return suffix
+    if suffix.lower() in clean_caption.lower():
+        return clean_caption
+    return f"{clean_caption} {suffix}".strip()
+
+
 @app.get("/api/qa/{job_id}/{clip_index}")
 async def qa_clip_before_publish(job_id: str, clip_index: int):
     job = jobs.get(job_id)
@@ -3634,7 +3842,7 @@ async def qa_clip_before_publish(job_id: str, clip_index: int):
 @app.post("/api/social/post")
 async def post_to_socials(req: SocialPostRequest):
     try:
-        _safe_job_id, output_dir, _metadata_path, _data, _clips, clip, _mem_job = _load_clip_action_context(req.job_id, req.clip_index)
+        _safe_job_id, output_dir, metadata_path, data, clips, clip, mem_job = _load_clip_action_context(req.job_id, req.clip_index)
         # Video URL is relative /videos/..., we need absolute file path
         # clip['video_url'] is like "/videos/{job_id}/{filename}"
         # We constructed it as: f"/videos/{job_id}/{clip_filename}"
@@ -3645,6 +3853,46 @@ async def post_to_socials(req: SocialPostRequest):
         
         if not os.path.exists(file_path):
              raise HTTPException(status_code=404, detail=f"Video file not found: {file_path}")
+
+        quality_cfg = resolve_quality_gate_config(os.environ)
+        qa_v2_result = evaluate_quality_gate_v2(clip, quality_cfg)
+        quality_by_platform = clip.get("quality_gate_v2_by_platform")
+        if not isinstance(quality_by_platform, dict):
+            quality_by_platform = {}
+        for platform in req.platforms:
+            quality_by_platform[str(platform)] = {
+                "last_run_at": datetime.now(timezone.utc).isoformat(),
+                "status": qa_v2_result.get("status"),
+                "summary": qa_v2_result.get("summary"),
+                "checks": qa_v2_result.get("checks"),
+                "platform": str(platform),
+                "action": "publish",
+            }
+        clip["quality_gate_v2_by_platform"] = quality_by_platform
+        data["shorts"] = clips
+
+        if qa_v2_result.get("status") == "blocked":
+            data_history = data.get("batch_action_history")
+            if not isinstance(data_history, list):
+                data_history = []
+            data_history.append(
+                {
+                    "action_type": "publish_quality_gate_blocked",
+                    "clip_id": f"clip_{req.clip_index + 1}",
+                    "status": "failed",
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "platforms": req.platforms,
+                    "error_reason": "quality_gate_v2_blocked",
+                    "quality_gate_v2": qa_v2_result,
+                }
+            )
+            data["batch_action_history"] = data_history
+            with open(metadata_path, "w") as f:
+                json.dump(data, f, indent=4)
+            if mem_job and mem_job.get("result", {}).get("clips") and req.clip_index < len(mem_job["result"]["clips"]):
+                mem_job["result"]["clips"][req.clip_index]["quality_gate_v2_by_platform"] = quality_by_platform
+                mem_job["last_activity_at"] = time.time()
+            raise HTTPException(status_code=422, detail={"message": "Publish blocked by Quality Gate v2", "quality_gate_v2": qa_v2_result})
 
         if PUBLISH_QA_ENABLED:
             transcript = None
@@ -3661,9 +3909,10 @@ async def post_to_socials(req: SocialPostRequest):
                 raise HTTPException(status_code=422, detail={"message": "Publish blocked by QA gate", "qa": qa})
 
         # Construct parameters for Upload-Post API
-        # Fallbacks
+        # Fallbacks + platform package (additive, non-breaking)
         final_title = req.title or clip.get('title', 'Viral Short')
         final_description = req.description or clip.get('video_description_for_instagram') or clip.get('video_description_for_tiktok') or "Check this out!"
+        platform_packages = clip.get("platform_packages") if isinstance(clip.get("platform_packages"), dict) else {}
         
         # Prepare form data
         url = "https://api.upload-post.com/api/upload"
@@ -3687,16 +3936,29 @@ async def post_to_socials(req: SocialPostRequest):
         
         # Add Platform specifics
         if "tiktok" in req.platforms:
-             data_payload["tiktok_title"] = final_description
+             p = platform_packages.get("tiktok") if isinstance(platform_packages.get("tiktok"), dict) else {}
+             data_payload["tiktok_title"] = _merge_caption_and_hashtags(
+                 p.get("caption", final_description),
+                 p.get("hashtags", []),
+             )
              
         if "instagram" in req.platforms:
-             data_payload["instagram_title"] = final_description
+             p = platform_packages.get("instagram") if isinstance(platform_packages.get("instagram"), dict) else {}
+             data_payload["instagram_title"] = _merge_caption_and_hashtags(
+                 p.get("caption", final_description),
+                 p.get("hashtags", []),
+             )
              data_payload["media_type"] = "REELS"
 
         if "youtube" in req.platforms:
-             yt_title = req.title or clip.get('video_title_for_youtube_short', final_title)
+             p = platform_packages.get("youtube") if isinstance(platform_packages.get("youtube"), dict) else {}
+             yt_title = req.title or p.get("title") or clip.get('video_title_for_youtube_short', final_title)
+             yt_desc = _merge_caption_and_hashtags(
+                 p.get("caption", final_description),
+                 p.get("hashtags", []),
+             )
              data_payload["youtube_title"] = yt_title
-             data_payload["youtube_description"] = final_description
+             data_payload["youtube_description"] = yt_desc
              data_payload["privacyStatus"] = "public"
 
         # Send File
@@ -3718,11 +3980,474 @@ async def post_to_socials(req: SocialPostRequest):
              print(f"❌ Upload-Post Error: {response.text}")
              raise HTTPException(status_code=response.status_code, detail=f"Vendor API Error: {response.text}")
 
-        return response.json()
+        response_json = response.json()
+        response_json["quality_gate_v2"] = qa_v2_result
+        with open(metadata_path, "w") as f:
+            json.dump(data, f, indent=4)
+        if mem_job and mem_job.get("result", {}).get("clips") and req.clip_index < len(mem_job["result"]["clips"]):
+            mem_job["result"]["clips"][req.clip_index]["quality_gate_v2_by_platform"] = quality_by_platform
+            mem_job["last_activity_at"] = time.time()
+        return response_json
 
+    except HTTPException:
+        raise
     except Exception as e:
         print(f"❌ Social Post Exception: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/batch/approve")
+async def batch_approve(req: BatchApproveRequest):
+    clip_ids = _normalize_clip_ids(req.clip_ids)
+    safe_job_id, _output_dir, metadata_path, data, clips, mem_job = _load_batch_context(req.job_id)
+    resolved, not_found = _resolve_batch_clip_indexes(clips, clip_ids)
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    results: List[Dict[str, Any]] = []
+
+    for clip_id, clip_index in resolved:
+        clip = clips[clip_index]
+        clip["approved"] = bool(req.approved)
+        clip["approved_at"] = now_iso
+        _append_batch_history(
+            data,
+            {
+                "action_type": "approve",
+                "clip_id": clip_id,
+                "status": "success",
+                "timestamp": now_iso,
+                "approved": bool(req.approved),
+            },
+        )
+        results.append({"clip_id": clip_id, "status": "success", "reason": None})
+
+    for clip_id in not_found:
+        _append_batch_history(
+            data,
+            {
+                "action_type": "approve",
+                "clip_id": clip_id,
+                "status": "failed",
+                "timestamp": now_iso,
+                "approved": bool(req.approved),
+                "error_reason": "clip_not_found",
+            },
+        )
+        results.append({"clip_id": clip_id, "status": "failed", "reason": "clip_not_found"})
+
+    data["shorts"] = clips
+    with open(metadata_path, "w") as f:
+        json.dump(data, f, indent=4)
+
+    if mem_job and isinstance(mem_job.get("result", {}).get("clips"), list):
+        mem_clips = mem_job["result"]["clips"]
+        for _clip_id, clip_index in resolved:
+            if 0 <= clip_index < len(mem_clips):
+                mem_clips[clip_index]["approved"] = bool(req.approved)
+                mem_clips[clip_index]["approved_at"] = now_iso
+        mem_job["last_activity_at"] = time.time()
+
+    return {
+        "job_id": safe_job_id,
+        "action": "approve",
+        "summary": _batch_summary(results),
+        "results": results,
+    }
+
+
+@app.post("/api/platform-packages/generate")
+async def generate_platform_packages(req: PlatformPackagesGenerateRequest):
+    clip_ids = _normalize_clip_ids(req.clip_ids)
+    platforms = _normalize_platform_list(req.platforms, set(SUPPORTED_PACKAGE_PLATFORMS))
+    if not platforms:
+        raise HTTPException(status_code=422, detail="platforms wajib diisi")
+    safe_job_id, _output_dir, metadata_path, data, clips, _mem_job = _load_batch_context(req.job_id)
+    resolved, not_found = _resolve_batch_clip_indexes(clips, clip_ids)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    results: List[Dict[str, Any]] = []
+
+    for clip_id, clip_index in resolved:
+        clip = clips[clip_index]
+        existing = clip.get("platform_packages") if isinstance(clip.get("platform_packages"), dict) else {}
+        generated = dict(existing)
+        status = "success"
+        for platform in platforms:
+            if (not req.force_regenerate) and isinstance(existing.get(platform), dict):
+                continue
+            # Current implementation uses static generation with AI-ready normalizer contract.
+            produced = generate_platform_packages_for_clip(clip, [platform], ai_result=None)
+            generated[platform] = produced[platform]
+        clip["platform_packages"] = generated
+        _append_batch_history(
+            data,
+            {
+                "action_type": "platform_package_generate",
+                "clip_id": clip_id,
+                "status": status,
+                "timestamp": now_iso,
+                "platforms": platforms,
+                "force_regenerate": bool(req.force_regenerate),
+            },
+        )
+        results.append(
+            {
+                "clip_id": clip_id,
+                "status": status,
+                "reason": None,
+                "platforms": {p: generated.get(p) for p in platforms},
+            }
+        )
+
+    for clip_id in not_found:
+        results.append({"clip_id": clip_id, "status": "failed", "reason": "clip_not_found", "platforms": {}})
+        _append_batch_history(
+            data,
+            {
+                "action_type": "platform_package_generate",
+                "clip_id": clip_id,
+                "status": "failed",
+                "timestamp": now_iso,
+                "platforms": platforms,
+                "error_reason": "clip_not_found",
+            },
+        )
+
+    data["shorts"] = clips
+    with open(metadata_path, "w") as f:
+        json.dump(data, f, indent=4)
+    return {"job_id": safe_job_id, "action": "platform_packages_generate", "summary": _batch_summary(results), "results": results}
+
+
+@app.post("/api/platform-packages/update")
+async def update_platform_package(req: PlatformPackagesUpdateRequest):
+    safe_job_id, _output_dir, metadata_path, data, clips, mem_job = _load_batch_context(req.job_id)
+    platform = str(req.platform or "").strip().lower()
+    if platform not in SUPPORTED_PACKAGE_PLATFORMS:
+        raise HTTPException(status_code=422, detail="platform tidak valid")
+    clip_index = _clip_index_from_clip_id(req.clip_id)
+    if clip_index is None or clip_index < 0 or clip_index >= len(clips):
+        raise HTTPException(status_code=404, detail="clip tidak ditemukan")
+    clip = clips[clip_index]
+    normalized = normalize_platform_package(platform, req.package or {}, clip)
+    normalized["source"] = "manual"
+
+    packages = clip.get("platform_packages") if isinstance(clip.get("platform_packages"), dict) else {}
+    packages[platform] = normalized
+    clip["platform_packages"] = packages
+    data["shorts"] = clips
+    _append_batch_history(
+        data,
+        {
+            "action_type": "platform_package_update",
+            "clip_id": req.clip_id,
+            "status": "success",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "platform": platform,
+        },
+    )
+    with open(metadata_path, "w") as f:
+        json.dump(data, f, indent=4)
+    if mem_job and isinstance(mem_job.get("result", {}).get("clips"), list) and clip_index < len(mem_job["result"]["clips"]):
+        mem_job["result"]["clips"][clip_index]["platform_packages"] = packages
+        mem_job["last_activity_at"] = time.time()
+
+    return {"job_id": safe_job_id, "clip_id": req.clip_id, "platform": platform, "package": normalized}
+
+
+@app.get("/api/platform-packages/{job_id}/{clip_id}")
+async def get_platform_packages(job_id: str, clip_id: str):
+    _safe_job_id, _output_dir, _metadata_path, _data, clips, _mem_job = _load_batch_context(job_id)
+    clip_index = _clip_index_from_clip_id(clip_id)
+    if clip_index is None or clip_index < 0 or clip_index >= len(clips):
+        raise HTTPException(status_code=404, detail="clip tidak ditemukan")
+    clip = clips[clip_index]
+    packages = clip.get("platform_packages") if isinstance(clip.get("platform_packages"), dict) else {}
+    return {"job_id": job_id, "clip_id": clip_id, "platform_packages": packages}
+
+
+@app.post("/api/batch/subtitle")
+async def batch_subtitle(req: BatchSubtitleRequest):
+    clip_ids = _normalize_clip_ids(req.clip_ids)
+    preset = str(req.preset or "default").strip().lower()
+    if preset not in _BATCH_SUBTITLE_PRESETS:
+        raise HTTPException(status_code=422, detail="preset subtitle tidak valid")
+    safe_job_id, _output_dir, metadata_path, data, clips, _mem_job = _load_batch_context(req.job_id)
+    resolved, not_found = _resolve_batch_clip_indexes(clips, clip_ids)
+    preset_config = _BATCH_SUBTITLE_PRESETS[preset]
+    now_iso = datetime.now(timezone.utc).isoformat()
+    results: List[Dict[str, Any]] = []
+
+    for clip_id, clip_index in resolved:
+        try:
+            subtitle_req = SubtitleRequest(
+                job_id=safe_job_id,
+                clip_index=clip_index,
+                **preset_config,
+            )
+            await add_subtitles(subtitle_req)
+            results.append({"clip_id": clip_id, "status": "success", "reason": None})
+            _append_batch_history(
+                data,
+                {
+                    "action_type": "subtitle",
+                    "clip_id": clip_id,
+                    "status": "success",
+                    "timestamp": now_iso,
+                    "preset": preset,
+                },
+            )
+        except Exception as exc:
+            reason = _safe_error_reason(exc)
+            results.append({"clip_id": clip_id, "status": "failed", "reason": reason})
+            _append_batch_history(
+                data,
+                {
+                    "action_type": "subtitle",
+                    "clip_id": clip_id,
+                    "status": "failed",
+                    "timestamp": now_iso,
+                    "preset": preset,
+                    "error_reason": reason,
+                },
+            )
+
+    for clip_id in not_found:
+        results.append({"clip_id": clip_id, "status": "failed", "reason": "clip_not_found"})
+        _append_batch_history(
+            data,
+            {
+                "action_type": "subtitle",
+                "clip_id": clip_id,
+                "status": "failed",
+                "timestamp": now_iso,
+                "preset": preset,
+                "error_reason": "clip_not_found",
+            },
+        )
+
+    with open(metadata_path, "w") as f:
+        json.dump(data, f, indent=4)
+    return {"job_id": safe_job_id, "action": "subtitle", "summary": _batch_summary(results), "results": results}
+
+
+@app.post("/api/batch/hook")
+async def batch_hook(req: BatchHookRequest):
+    clip_ids = _normalize_clip_ids(req.clip_ids)
+    preset = str(req.preset or "default").strip().lower()
+    if preset not in _BATCH_HOOK_PRESETS:
+        raise HTTPException(status_code=422, detail="preset hook tidak valid")
+    safe_job_id, _output_dir, metadata_path, data, clips, _mem_job = _load_batch_context(req.job_id)
+    resolved, not_found = _resolve_batch_clip_indexes(clips, clip_ids)
+    preset_config = _BATCH_HOOK_PRESETS[preset]
+    now_iso = datetime.now(timezone.utc).isoformat()
+    results: List[Dict[str, Any]] = []
+
+    for clip_id, clip_index in resolved:
+        try:
+            hook_req = HookRequest(
+                job_id=safe_job_id,
+                clip_index=clip_index,
+                **preset_config,
+            )
+            await add_hook(hook_req)
+            results.append({"clip_id": clip_id, "status": "success", "reason": None})
+            _append_batch_history(
+                data,
+                {
+                    "action_type": "hook",
+                    "clip_id": clip_id,
+                    "status": "success",
+                    "timestamp": now_iso,
+                    "preset": preset,
+                },
+            )
+        except Exception as exc:
+            reason = _safe_error_reason(exc)
+            results.append({"clip_id": clip_id, "status": "failed", "reason": reason})
+            _append_batch_history(
+                data,
+                {
+                    "action_type": "hook",
+                    "clip_id": clip_id,
+                    "status": "failed",
+                    "timestamp": now_iso,
+                    "preset": preset,
+                    "error_reason": reason,
+                },
+            )
+
+    for clip_id in not_found:
+        results.append({"clip_id": clip_id, "status": "failed", "reason": "clip_not_found"})
+        _append_batch_history(
+            data,
+            {
+                "action_type": "hook",
+                "clip_id": clip_id,
+                "status": "failed",
+                "timestamp": now_iso,
+                "preset": preset,
+                "error_reason": "clip_not_found",
+            },
+        )
+
+    with open(metadata_path, "w") as f:
+        json.dump(data, f, indent=4)
+    return {"job_id": safe_job_id, "action": "hook", "summary": _batch_summary(results), "results": results}
+
+
+@app.post("/api/batch/publish")
+async def batch_publish(req: BatchPublishRequest):
+    clip_ids = _normalize_clip_ids(req.clip_ids)
+    if not req.api_key or not str(req.api_key).strip():
+        raise HTTPException(status_code=422, detail="api_key wajib")
+    if not req.user_id or not str(req.user_id).strip():
+        raise HTTPException(status_code=422, detail="user_id wajib")
+    normalized_platforms = []
+    for p in req.platforms or []:
+        name = str(p or "").strip().lower()
+        if not name:
+            continue
+        normalized_platforms.append(name)
+    normalized_platforms = list(dict.fromkeys(normalized_platforms))
+    if not normalized_platforms:
+        raise HTTPException(status_code=422, detail="platforms wajib diisi")
+    invalid_platforms = [p for p in normalized_platforms if p not in _SUPPORTED_BATCH_PLATFORMS]
+    if invalid_platforms:
+        raise HTTPException(status_code=422, detail=f"platform tidak valid: {','.join(invalid_platforms)}")
+
+    scheduled_date = None
+    timezone_name = "UTC"
+    if req.schedule_at:
+        raw_dt = str(req.schedule_at).strip()
+        try:
+            parsed = datetime.fromisoformat(raw_dt.replace("Z", "+00:00"))
+            scheduled_date = parsed.isoformat()
+            timezone_name = str(parsed.tzinfo or "UTC")
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail="schedule_at harus format ISO-8601") from exc
+
+    safe_job_id, _output_dir, metadata_path, data, clips, _mem_job = _load_batch_context(req.job_id)
+    resolved, not_found = _resolve_batch_clip_indexes(clips, clip_ids)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    results: List[Dict[str, Any]] = []
+
+    for clip_id, clip_index in resolved:
+        clip = clips[clip_index]
+        clip_publish_state = clip.get("publish_status")
+        if not isinstance(clip_publish_state, dict):
+            clip_publish_state = {}
+            clip["publish_status"] = clip_publish_state
+
+        result_platforms = []
+        publish_payload_platforms = []
+        for platform in normalized_platforms:
+            state = clip_publish_state.get(platform) or {}
+            existing_status = str(state.get("status") or "").lower()
+            is_scheduled = bool(scheduled_date)
+            if is_scheduled and existing_status == "scheduled":
+                result_platforms.append({"platform": platform, "status": "already_scheduled", "reason": None})
+                continue
+            if (not is_scheduled) and existing_status == "published":
+                result_platforms.append({"platform": platform, "status": "already_published", "reason": None})
+                continue
+            publish_payload_platforms.append(platform)
+
+        if not publish_payload_platforms:
+            results.append(
+                {
+                    "clip_id": clip_id,
+                    "status": "skipped",
+                    "reason": "already_published_or_scheduled",
+                    "platforms": result_platforms,
+                }
+            )
+            _append_batch_history(
+                data,
+                {
+                    "action_type": "publish",
+                    "clip_id": clip_id,
+                    "status": "skipped",
+                    "timestamp": now_iso,
+                    "platforms": normalized_platforms,
+                    "error_reason": "already_published_or_scheduled",
+                },
+            )
+            continue
+
+        try:
+            post_req = SocialPostRequest(
+                job_id=safe_job_id,
+                clip_index=clip_index,
+                api_key=req.api_key.strip(),
+                user_id=req.user_id.strip(),
+                platforms=publish_payload_platforms,
+                scheduled_date=scheduled_date,
+                timezone=timezone_name,
+            )
+            await post_to_socials(post_req)
+            for platform in publish_payload_platforms:
+                new_status = "scheduled" if scheduled_date else "published"
+                clip_publish_state[platform] = {
+                    "status": new_status,
+                    "updated_at": now_iso,
+                    "idempotency_key": req.idempotency_key,
+                }
+                result_platforms.append({"platform": platform, "status": new_status, "reason": None})
+            results.append({"clip_id": clip_id, "status": "success", "reason": None, "platforms": result_platforms})
+            _append_batch_history(
+                data,
+                {
+                    "action_type": "publish",
+                    "clip_id": clip_id,
+                    "status": "success",
+                    "timestamp": now_iso,
+                    "platforms": publish_payload_platforms,
+                    "schedule_at": scheduled_date,
+                },
+            )
+        except Exception as exc:
+            reason = _safe_error_reason(exc)
+            if "Quality Gate v2" in reason or "quality_gate_v2" in reason:
+                for platform in publish_payload_platforms:
+                    clip_publish_state[platform] = {
+                        "status": "blocked",
+                        "updated_at": now_iso,
+                        "idempotency_key": req.idempotency_key,
+                        "reason": "quality_gate_v2_blocked",
+                    }
+            results.append({"clip_id": clip_id, "status": "failed", "reason": reason, "platforms": result_platforms})
+            _append_batch_history(
+                data,
+                {
+                    "action_type": "publish",
+                    "clip_id": clip_id,
+                    "status": "failed",
+                    "timestamp": now_iso,
+                    "platforms": publish_payload_platforms,
+                    "schedule_at": scheduled_date,
+                    "error_reason": reason,
+                },
+            )
+
+    for clip_id in not_found:
+        results.append({"clip_id": clip_id, "status": "failed", "reason": "clip_not_found", "platforms": []})
+        _append_batch_history(
+            data,
+            {
+                "action_type": "publish",
+                "clip_id": clip_id,
+                "status": "failed",
+                "timestamp": now_iso,
+                "platforms": normalized_platforms,
+                "schedule_at": scheduled_date,
+                "error_reason": "clip_not_found",
+            },
+        )
+
+    data["shorts"] = clips
+    with open(metadata_path, "w") as f:
+        json.dump(data, f, indent=4)
+    return {"job_id": safe_job_id, "action": "publish", "summary": _batch_summary(results), "results": results}
 
 @app.get("/api/social/user")
 async def get_social_user(api_key: str = Header(..., alias="X-Upload-Post-Key")):
@@ -3860,7 +4585,7 @@ async def thumbnail_analyze(
     x_gemini_key: Optional[str] = Header(None, alias="X-Gemini-Key")
 ):
     """Analyze a video and suggest viral YouTube titles."""
-    api_key = x_gemini_key
+    api_key = x_gemini_key or os.environ.get("GEMINI_API_KEY")
     if not api_key:
         raise HTTPException(status_code=400, detail="Missing X-Gemini-Key header")
 
@@ -3947,7 +4672,7 @@ async def thumbnail_titles(
     x_gemini_key: Optional[str] = Header(None, alias="X-Gemini-Key")
 ):
     """Refine title suggestions or accept a manual title."""
-    api_key = x_gemini_key
+    api_key = x_gemini_key or os.environ.get("GEMINI_API_KEY")
     if not api_key:
         raise HTTPException(status_code=400, detail="Missing X-Gemini-Key header")
 
@@ -4010,7 +4735,7 @@ async def thumbnail_generate(
     x_gemini_key: Optional[str] = Header(None, alias="X-Gemini-Key")
 ):
     """Generate YouTube thumbnails with Gemini image generation."""
-    api_key = x_gemini_key
+    api_key = x_gemini_key or os.environ.get("GEMINI_API_KEY")
     if not api_key:
         raise HTTPException(status_code=400, detail="Missing X-Gemini-Key header")
 
@@ -4076,7 +4801,7 @@ async def thumbnail_describe(
     x_gemini_key: Optional[str] = Header(None, alias="X-Gemini-Key")
 ):
     """Generate a YouTube description with chapters from the transcript."""
-    api_key = x_gemini_key
+    api_key = x_gemini_key or os.environ.get("GEMINI_API_KEY")
     if not api_key:
         raise HTTPException(status_code=400, detail="Missing X-Gemini-Key header")
 

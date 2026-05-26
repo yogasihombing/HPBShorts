@@ -185,6 +185,65 @@ async def social_post_compat(body: Dict[str, Any] = Body(...)):
     )
 
 
+@router.post("/api/batch/approve")
+async def batch_approve_compat(body: Dict[str, Any] = Body(...)):
+    from ...legacy_app import BatchApproveRequest, batch_approve as legacy_batch_approve
+
+    return await legacy_batch_approve(req=_parse_legacy_model(BatchApproveRequest, body))
+
+
+@router.post("/api/batch/subtitle")
+async def batch_subtitle_compat(body: Dict[str, Any] = Body(...)):
+    from ...legacy_app import BatchSubtitleRequest, batch_subtitle as legacy_batch_subtitle
+
+    return await legacy_batch_subtitle(req=_parse_legacy_model(BatchSubtitleRequest, body))
+
+
+@router.post("/api/batch/hook")
+async def batch_hook_compat(body: Dict[str, Any] = Body(...)):
+    from ...legacy_app import BatchHookRequest, batch_hook as legacy_batch_hook
+
+    return await legacy_batch_hook(req=_parse_legacy_model(BatchHookRequest, body))
+
+
+@router.post("/api/batch/publish")
+async def batch_publish_compat(body: Dict[str, Any] = Body(...)):
+    from ...legacy_app import BatchPublishRequest, batch_publish as legacy_batch_publish
+
+    return await legacy_batch_publish(req=_parse_legacy_model(BatchPublishRequest, body))
+
+
+@router.post("/api/platform-packages/generate")
+async def platform_packages_generate_compat(body: Dict[str, Any] = Body(...)):
+    from ...legacy_app import (
+        PlatformPackagesGenerateRequest,
+        generate_platform_packages as legacy_generate_platform_packages,
+    )
+
+    return await legacy_generate_platform_packages(
+        req=_parse_legacy_model(PlatformPackagesGenerateRequest, body)
+    )
+
+
+@router.post("/api/platform-packages/update")
+async def platform_packages_update_compat(body: Dict[str, Any] = Body(...)):
+    from ...legacy_app import (
+        PlatformPackagesUpdateRequest,
+        update_platform_package as legacy_update_platform_package,
+    )
+
+    return await legacy_update_platform_package(
+        req=_parse_legacy_model(PlatformPackagesUpdateRequest, body)
+    )
+
+
+@router.get("/api/platform-packages/{job_id}/{clip_id}")
+async def platform_packages_get_compat(job_id: str, clip_id: str):
+    from ...legacy_app import get_platform_packages as legacy_get_platform_packages
+
+    return await legacy_get_platform_packages(job_id=job_id, clip_id=clip_id)
+
+
 @router.get("/api/social/user")
 async def social_user_compat(
     x_upload_post_key: Optional[str] = Header(None, alias="X-Upload-Post-Key"),

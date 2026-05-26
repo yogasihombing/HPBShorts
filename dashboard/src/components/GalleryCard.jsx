@@ -1,12 +1,25 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { Download, Youtube, Instagram, Video, Copy, Check, Play } from 'lucide-react';
+import { getClipTotalScore, getQualityBadge, getSelectionReason } from '../lib/clipScore';
+import { getQaStatus, qaBadgeLabel } from '../lib/qualityGate';
 
-export default function GalleryCard({ clip }) {
+export default function GalleryCard({ clip, selected = false, onToggleSelect }) {
     const [copied, setCopied] = useState(null);
     const [isVisible, setIsVisible] = useState(false);
-    const [hasLoaded, setHasLoaded] = useState(false);
     const cardRef = useRef(null);
     const videoRef = useRef(null);
+    const totalScore = getClipTotalScore(clip);
+    const quality = getQualityBadge(totalScore);
+    const selectionReason = getSelectionReason(clip);
+    const qaStatus = getQaStatus(clip);
+
+    const qualityClass = quality.tone === 'green'
+        ? 'bg-green-500/20 text-green-300 border-green-500/30'
+        : quality.tone === 'yellow'
+            ? 'bg-yellow-500/20 text-yellow-200 border-yellow-500/30'
+            : quality.tone === 'red'
+                ? 'bg-red-500/20 text-red-300 border-red-500/30'
+                : 'bg-zinc-500/20 text-zinc-300 border-zinc-500/30';
 
     // Lazy loading with IntersectionObserver
     useEffect(() => {
@@ -79,7 +92,6 @@ export default function GalleryCard({ clip }) {
                         className="w-full h-full object-cover"
                         playsInline
                         preload="metadata"
-                        onLoadedData={() => setHasLoaded(true)}
                     />
                 ) : (
                     <div className="w-full h-full flex items-center justify-center bg-zinc-900">
@@ -89,9 +101,40 @@ export default function GalleryCard({ clip }) {
                     </div>
                 )}
                 <div className="absolute top-2 left-2">
-                    <span className="bg-black/60 backdrop-blur-md text-white text-[10px] font-bold px-2 py-1 rounded-md border border-white/10 tracking-wide">
-                        {new Date(clip.created_at).toLocaleDateString()}
-                    </span>
+                    <div className="flex flex-col gap-1">
+                        <span className="bg-black/60 backdrop-blur-md text-white text-[10px] font-bold px-2 py-1 rounded-md border border-white/10 tracking-wide">
+                            {new Date(clip.created_at).toLocaleDateString()}
+                        </span>
+                        <span className={`backdrop-blur-md text-[10px] font-bold px-2 py-1 rounded-md border tracking-wide ${
+                            qaStatus === 'blocked' ? 'bg-red-500/20 text-red-300 border-red-500/30' :
+                                qaStatus === 'warning' ? 'bg-yellow-500/20 text-yellow-200 border-yellow-500/30' :
+                                    qaStatus === 'passed' ? 'bg-green-500/20 text-green-300 border-green-500/30' :
+                                        'bg-zinc-500/20 text-zinc-300 border-zinc-500/30'
+                        }`}>
+                            {qaBadgeLabel(qaStatus)}
+                        </span>
+                    </div>
+                </div>
+                <div className="absolute top-2 right-2">
+                    <div className="flex items-center gap-1">
+                        <span
+                            className={`backdrop-blur-md text-[10px] font-bold px-2 py-1 rounded-md border tracking-wide ${qualityClass}`}
+                            title={`${quality.label}${typeof totalScore === 'number' ? ` • Score ${totalScore}` : ''} • ${selectionReason}`}
+                        >
+                            {quality.label}{typeof totalScore === 'number' ? ` ${totalScore}` : ''}
+                        </span>
+                        <button
+                            type="button"
+                            onClick={() => onToggleSelect && onToggleSelect(clip)}
+                            className={`backdrop-blur-md text-[10px] font-bold px-2 py-1 rounded-md border tracking-wide ${
+                                selected
+                                    ? 'bg-emerald-500/20 text-emerald-200 border-emerald-500/40'
+                                    : 'bg-black/60 text-zinc-200 border-white/20'
+                            }`}
+                        >
+                            {selected ? 'Terpilih' : 'Pilih'}
+                        </button>
+                    </div>
                 </div>
             </div>
 

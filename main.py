@@ -25,6 +25,19 @@ from dotenv import load_dotenv
 import json
 from typing import Any, Dict, List, Optional, cast
 
+from backend.app.services.clip_count_policy import (
+    ClipCountConfig,
+    resolve_clip_count_config,
+    select_dynamic_clips,
+)
+from backend.app.services.provider_fallback_policy import (
+    ProviderFallbackExhaustedError,
+    build_provider_chain,
+    resolve_provider_fallback_config,
+    run_provider_with_fallback,
+)
+from backend.app.services.viral_score_policy import normalize_clip_scoring
+
 import warnings
 warnings.filterwarnings("ignore", category=UserWarning, module='google.protobuf')
 
@@ -33,8 +46,8 @@ load_dotenv()
 
 # --- Constants ---
 ASPECT_RATIO = 9 / 16
-# // NOTE: Batas maksimal jumlah clip yang diproses per 1 generate video.
-MAX_SHORTS_PER_GENERATION = 4
+# NOTE: Absolute hard ceiling to avoid excessive output.
+MAX_SHORTS_PER_GENERATION = 6
 DEFAULT_AI_PROVIDER = "gemini"
 DEFAULT_VERTICAL_HEIGHT = 1920
 DEFAULT_VERTICAL_WIDTH = 1080
@@ -281,7 +294,16 @@ Descriptions should be short, punchy, and include a concise CTA relevant to the 
       "video_description_for_tiktok": "<description for TikTok oriented to get views>",
       "video_description_for_instagram": "<description for Instagram oriented to get views>",
       "video_title_for_youtube_short": "<title for YouTube Short oriented to get views 100 chars max>",
-      "viral_hook_text": "<SHORT punchy text overlay (max 10 words). MUST BE IN THE SAME LANGUAGE AS THE VIDEO TRANSCRIPT. Examples: 'POV: You realized...', 'Did you know?', 'Stop doing this!'>"
+      "viral_hook_text": "<SHORT punchy text overlay (max 10 words). MUST BE IN THE SAME LANGUAGE AS THE VIDEO TRANSCRIPT. Examples: 'POV: You realized...', 'Did you know?', 'Stop doing this!'>",
+      "score_breakdown": {
+        "hook_strength": "<0-100>",
+        "emotion_shift": "<0-100>",
+        "clarity": "<0-100>",
+        "cta_presence": "<0-100>",
+        "novelty": "<0-100>",
+        "total_score": "<0-100>"
+      },
+      "selection_reason": "<one short sentence why this clip was selected>"
     }}
   ]
 }}
@@ -652,6 +674,37 @@ def _resolve_clip_duration_bounds() -> tuple[float, float]:
         )
         max_clip = min_clip
     return min_clip, max_clip
+
+
+def _resolve_clip_count_config() -> ClipCountConfig:
+    cfg = resolve_clip_count_config(os.environ)
+    if cfg.max_per_job > MAX_SHORTS_PER_GENERATION:
+        return ClipCountConfig(
+            min_per_job=min(cfg.min_per_job, MAX_SHORTS_PER_GENERATION),
+            max_per_job=MAX_SHORTS_PER_GENERATION,
+            mode=cfg.mode,
+        )
+    return cfg
+
+
+def _select_dynamic_shorts(
+    clips: List[Dict[str, Any]],
+    video_duration: float,
+    min_required: int = 0,
+) -> List[Dict[str, Any]]:
+    cfg = _resolve_clip_count_config()
+    selected, target = select_dynamic_clips(
+        clips=clips,
+        config=cfg,
+        video_duration_sec=float(video_duration or 0.0),
+    )
+    if min_required > 0 and len(selected) < min_required and len(clips) >= min_required:
+        selected = clips[:min_required]
+    print(
+        f"✂️ Dynamic clip policy: mode={cfg.mode}, min={cfg.min_per_job}, max={cfg.max_per_job}, "
+        f"candidates={len(clips)}, target={target}, selected={len(selected)}"
+    )
+    return selected
 
 
 def _resolve_whisper_config(source_duration_sec: float = 0.0) -> Dict:
@@ -1631,6 +1684,7 @@ def _normalize_clip_metadata(clip: Dict, index: int, language_code: Optional[str
     instagram_desc = str(normalized.get("video_description_for_instagram") or "").strip()
     normalized["video_description_for_tiktok"] = tiktok_desc or cta
     normalized["video_description_for_instagram"] = instagram_desc or normalized["video_description_for_tiktok"]
+    normalized = normalize_clip_scoring(normalized)
     return normalized
 
 
@@ -1806,16 +1860,24 @@ def _normalize_clips_result(result_json, transcript_result, video_duration):
             continue
         normalized_clips.append(clip_payload)
 
-    if len(normalized_clips) > MAX_SHORTS_PER_GENERATION:
-        print(f"✂️  Capping clips to top {MAX_SHORTS_PER_GENERATION} (from {len(normalized_clips)})")
-        normalized_clips = normalized_clips[:MAX_SHORTS_PER_GENERATION]
+    if normalized_clips:
+        normalized_clips = _select_dynamic_shorts(
+            clips=normalized_clips,
+            video_duration=duration,
+        )
 
     if not normalized_clips:
         print("⚠️ AI clip timestamps invalid/empty. Building fallback clips from transcript density.")
+        cfg = _resolve_clip_count_config()
         normalized_clips = _build_fallback_shorts(
             transcript_result=transcript_result,
             video_duration=duration,
-            max_shorts=MAX_SHORTS_PER_GENERATION,
+            max_shorts=cfg.max_per_job,
+        )
+        normalized_clips = _select_dynamic_shorts(
+            clips=normalized_clips,
+            video_duration=duration,
+            min_required=cfg.min_per_job,
         )
 
     result_json["shorts"] = normalized_clips
@@ -1997,22 +2059,22 @@ def _pick_resume_source_video(output_dir: str) -> str:
     candidates.sort(reverse=True)
     return candidates[0][1]
 
-def get_viral_clips_gemini(transcript_result, video_duration):
+def get_viral_clips_gemini(transcript_result, video_duration, allow_local_fallback: bool = True):
     print("🤖  Analyzing with Gemini...")
 
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
-        print("❌ Error: GEMINI_API_KEY not found in environment variables.")
-        return None
+        raise RuntimeError("Missing GEMINI_API_KEY")
 
     client = genai.Client(api_key=api_key)
     model_name = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 
     print(f"🤖  Initializing Gemini with model: {model_name}")
 
+    clip_cfg = _resolve_clip_count_config()
     words = _extract_words_for_prompt(transcript_result)
     prompt = GEMINI_PROMPT_TEMPLATE.format(
-        max_shorts=MAX_SHORTS_PER_GENERATION,
+        max_shorts=clip_cfg.max_per_job,
         video_duration=video_duration,
         transcript_text=json.dumps(transcript_result['text']),
         words_json=json.dumps(words)
@@ -2074,6 +2136,8 @@ def get_viral_clips_gemini(transcript_result, video_duration):
         return result_json
     except Exception as e:
         print(f"❌ Gemini Error: {e}")
+        if not allow_local_fallback:
+            raise
         fallback = _normalize_clips_result(
             {},
             transcript_result=transcript_result,
@@ -2084,19 +2148,17 @@ def get_viral_clips_gemini(transcript_result, video_duration):
             return fallback
         return None
 
-def get_viral_clips_openai(transcript_result, video_duration, provider_label: str = "openai"):
+def get_viral_clips_openai(transcript_result, video_duration, provider_label: str = "openai", allow_local_fallback: bool = True):
     provider_label = str(provider_label or "openai").lower().strip()
     provider_name = "Qwen" if provider_label == "qwen" else "OpenAI"
     print(f"🤖  Analyzing with {provider_name}...")
 
     api_key = os.getenv("OPENAI_API_KEY")
     if not api_key:
-        print("❌ Error: OPENAI_API_KEY not found in environment variables.")
-        return None
+        raise RuntimeError("Missing OPENAI_API_KEY")
 
     if OpenAI is None:
-        print("❌ Error: openai package is not installed. Please add 'openai' to requirements.")
-        return None
+        raise RuntimeError("Missing openai package")
 
     if provider_label == "qwen":
         model_name = os.getenv("QWEN_MODEL", os.getenv("OPENAI_MODEL", "qwen-plus"))
@@ -2110,9 +2172,10 @@ def get_viral_clips_openai(transcript_result, video_duration, provider_label: st
         client_kwargs["base_url"] = base_url
     client = OpenAI(**client_kwargs)
 
+    clip_cfg = _resolve_clip_count_config()
     words = _extract_words_for_prompt(transcript_result)
     prompt = GEMINI_PROMPT_TEMPLATE.format(
-        max_shorts=MAX_SHORTS_PER_GENERATION,
+        max_shorts=clip_cfg.max_per_job,
         video_duration=video_duration,
         transcript_text=json.dumps(transcript_result['text']),
         words_json=json.dumps(words)
@@ -2203,6 +2266,8 @@ def get_viral_clips_openai(transcript_result, video_duration, provider_label: st
         return result_json
     except Exception as e:
         print(f"❌ {provider_name} Error: {e}")
+        if not allow_local_fallback:
+            raise
         fallback = _normalize_clips_result(
             {},
             transcript_result=transcript_result,
@@ -2221,11 +2286,68 @@ def get_viral_clips(transcript_result, video_duration, provider=None):
 
     print(f"🧠 AI Provider selected: {provider_normalized}")
 
-    if provider_normalized == "openai":
-        return get_viral_clips_openai(transcript_result, video_duration)
-    if provider_normalized == "qwen":
-        return get_viral_clips_openai(transcript_result, video_duration, provider_label="qwen")
-    return get_viral_clips_gemini(transcript_result, video_duration)
+    cfg = resolve_provider_fallback_config(os.environ, legacy_provider=provider_normalized)
+    chain = build_provider_chain(cfg, legacy_provider=provider_normalized)
+
+    def _call_provider(name: str):
+        print(f"🔁 Clip provider attempt: {name}")
+        if name == "openai":
+            return get_viral_clips_openai(transcript_result, video_duration, provider_label="openai", allow_local_fallback=False)
+        if name == "qwen":
+            return get_viral_clips_openai(transcript_result, video_duration, provider_label="qwen", allow_local_fallback=False)
+        return get_viral_clips_gemini(transcript_result, video_duration, allow_local_fallback=False)
+
+    # Preserve legacy behavior when new env policy is not configured.
+    if cfg.use_legacy_behavior:
+        if provider_normalized == "openai":
+            result = get_viral_clips_openai(transcript_result, video_duration)
+        elif provider_normalized == "qwen":
+            result = get_viral_clips_openai(transcript_result, video_duration, provider_label="qwen")
+        else:
+            result = get_viral_clips_gemini(transcript_result, video_duration)
+        if isinstance(result, dict):
+            result.setdefault("clip_provider_primary", provider_normalized)
+            result.setdefault("clip_provider_used", provider_normalized)
+            result.setdefault(
+                "clip_provider_attempts",
+                [{"provider": provider_normalized, "status": "success", "reason": "legacy", "error_type": None}],
+            )
+            result.setdefault("clip_provider_fallback_reason", None)
+        return result
+
+    print(
+        f"🧭 Clip provider fallback policy: primary={cfg.primary}, "
+        f"fallbacks={cfg.fallbacks}, timeout={cfg.timeout_sec}s"
+    )
+
+    try:
+        run = run_provider_with_fallback(
+            provider_chain=chain,
+            timeout_sec=cfg.timeout_sec,
+            invoke_provider=_call_provider,
+        )
+        result = run["result"]
+        if isinstance(result, dict):
+            result["clip_provider_primary"] = cfg.primary or provider_normalized
+            result["clip_provider_used"] = run["provider_used"]
+            result["clip_provider_attempts"] = run["attempts"]
+            result["clip_provider_fallback_reason"] = run["fallback_reason"]
+        print(f"✅ Clip provider used: {run['provider_used']}")
+        return result
+    except ProviderFallbackExhaustedError as e:
+        print(f"❌ Provider fallback exhausted: {e}")
+        # Last resort keeps pipeline running while exposing attempt metadata.
+        fallback = _normalize_clips_result(
+            {},
+            transcript_result=transcript_result,
+            video_duration=video_duration,
+        )
+        fallback["clip_provider_primary"] = cfg.primary or provider_normalized
+        fallback["clip_provider_used"] = "deterministic_fallback"
+        fallback["clip_provider_attempts"] = e.attempts
+        fallback["clip_provider_fallback_reason"] = "all_providers_failed"
+        fallback["clip_provider_error_summary"] = str(e)
+        return fallback
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description="AutoCrop-Vertical with Viral Clip Detection.")

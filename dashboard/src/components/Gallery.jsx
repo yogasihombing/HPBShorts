@@ -5,13 +5,16 @@ import GalleryCard from './GalleryCard';
 
 const CLIPS_PER_PAGE = 20;
 
-export default function Gallery() {
+export default function Gallery({ uploadPostKey = '', uploadUserId = '' }) {
     const [clips, setClips] = useState([]);
     const [loading, setLoading] = useState(true);
     const [loadingMore, setLoadingMore] = useState(false);
     const [error, setError] = useState(null);
     const [hasMore, setHasMore] = useState(true);
     const [offset, setOffset] = useState(0);
+    const [selectedClipKeys, setSelectedClipKeys] = useState({});
+    const [batchLoading, setBatchLoading] = useState(false);
+    const [batchMessage, setBatchMessage] = useState('');
 
     const loaderRef = useRef(null);
 
@@ -101,6 +104,78 @@ export default function Gallery() {
         );
     }
 
+    const selectedEntries = Object.entries(selectedClipKeys)
+        .filter(([, selected]) => selected)
+        .map(([key]) => key);
+
+    const groupedByJob = selectedEntries.reduce((acc, entry) => {
+        const [jobId, clipNumber] = entry.split(':');
+        if (!acc[jobId]) acc[jobId] = [];
+        acc[jobId].push(`clip_${clipNumber}`);
+        return acc;
+    }, {});
+
+    const toggleSelect = (clip) => {
+        const key = `${clip.job_id}:${clip.index + 1}`;
+        setSelectedClipKeys((prev) => ({ ...prev, [key]: !prev[key] }));
+    };
+
+    const runBatchAction = async (action) => {
+        if (selectedEntries.length === 0) return;
+        setBatchLoading(true);
+        setBatchMessage('');
+        let totalSuccess = 0;
+        let totalFailed = 0;
+        let totalSkipped = 0;
+        try {
+            const calls = Object.entries(groupedByJob).map(async ([jobId, clipIds]) => {
+                let endpoint = '';
+                let payload = { job_id: jobId, clip_ids: clipIds };
+                if (action === 'approve') {
+                    endpoint = '/api/batch/approve';
+                    payload.approved = true;
+                } else if (action === 'subtitle') {
+                    endpoint = '/api/batch/subtitle';
+                    payload.preset = 'default';
+                } else if (action === 'hook') {
+                    endpoint = '/api/batch/hook';
+                    payload.preset = 'default';
+                } else if (action === 'publish') {
+                    endpoint = '/api/batch/publish';
+                    payload.api_key = uploadPostKey;
+                    payload.user_id = uploadUserId;
+                    payload.platforms = ['tiktok', 'instagram', 'youtube'];
+                    payload.schedule_at = null;
+                } else if (action === 'schedule') {
+                    endpoint = '/api/batch/publish';
+                    payload.api_key = uploadPostKey;
+                    payload.user_id = uploadUserId;
+                    payload.platforms = ['tiktok', 'instagram', 'youtube'];
+                    payload.schedule_at = new Date(Date.now() + 3600000).toISOString();
+                }
+
+                const res = await fetch(getApiUrl(endpoint), {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                });
+                const json = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(json?.detail || 'Batch action gagal');
+                totalSuccess += Number(json?.summary?.success || 0);
+                totalFailed += Number(json?.summary?.failed || 0);
+                totalSkipped += Number(json?.summary?.skipped || 0);
+            });
+            await Promise.all(calls);
+            setBatchMessage(`Sukses ${totalSuccess} • Gagal ${totalFailed} • Skip ${totalSkipped}`);
+            setSelectedClipKeys({});
+            await fetchClips(0, false);
+        } catch (err) {
+            setBatchMessage(`Gagal: ${err.message}`);
+        } finally {
+            setBatchLoading(false);
+        }
+    };
+
     return (
         <div className="h-full overflow-y-auto p-6 md:p-8 animate-[fadeIn_0.3s_ease-out]">
             <div className="flex items-center justify-between mb-8">
@@ -111,6 +186,18 @@ export default function Gallery() {
                     {clips.length} {clips.length === 1 ? 'Klip' : 'Klip'}{hasMore ? '+' : ''}
                 </span>
             </div>
+            {selectedEntries.length > 0 && (
+                <div className="mb-6 rounded-xl border border-white/10 bg-white/5 p-3 flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-zinc-300">{selectedEntries.length} clip terpilih</span>
+                    <button onClick={() => runBatchAction('approve')} disabled={batchLoading} className="px-2.5 py-1 text-xs rounded bg-emerald-500/20 text-emerald-200 border border-emerald-500/40">Approve selected</button>
+                    <button onClick={() => runBatchAction('subtitle')} disabled={batchLoading} className="px-2.5 py-1 text-xs rounded bg-yellow-500/20 text-yellow-200 border border-yellow-500/40">Apply subtitle</button>
+                    <button onClick={() => runBatchAction('hook')} disabled={batchLoading} className="px-2.5 py-1 text-xs rounded bg-orange-500/20 text-orange-200 border border-orange-500/40">Apply hook</button>
+                    <button onClick={() => runBatchAction('publish')} disabled={batchLoading || !uploadPostKey || !uploadUserId} className="px-2.5 py-1 text-xs rounded bg-blue-500/20 text-blue-200 border border-blue-500/40">Publish selected</button>
+                    <button onClick={() => runBatchAction('schedule')} disabled={batchLoading || !uploadPostKey || !uploadUserId} className="px-2.5 py-1 text-xs rounded bg-purple-500/20 text-purple-200 border border-purple-500/40">Schedule selected</button>
+                    {batchLoading && <Loader2 size={14} className="animate-spin text-zinc-400" />}
+                    {batchMessage && <span className="text-xs text-zinc-400">{batchMessage}</span>}
+                </div>
+            )}
 
             {clips.length === 0 ? (
                 <div className="text-center py-20 text-zinc-500">
@@ -121,7 +208,12 @@ export default function Gallery() {
                 <>
                     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-6 pb-10">
                         {clips.map((clip, i) => (
-                            <GalleryCard key={`${clip.job_id}-${clip.index}`} clip={clip} />
+                            <GalleryCard
+                                key={`${clip.job_id}-${clip.index}`}
+                                clip={clip}
+                                selected={!!selectedClipKeys[`${clip.job_id}:${clip.index + 1}`]}
+                                onToggleSelect={toggleSelect}
+                            />
                         ))}
                     </div>
 

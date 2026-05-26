@@ -274,6 +274,12 @@ Navigate to **`http://localhost:5175`**
 | `WHISPER_DEVICE` | Whisper device selection: `auto` (default), `cpu`, `cuda` |
 | `WHISPER_COMPUTE_TYPE` | Optional override for ctranslate2 compute type (`int8`, `float16`, etc.). Empty = auto by device |
 | `SHORTS_PROFILE` | Clip generator profile: `auto`, `hd_fast`, or `4k_max` |
+| `CLIP_MIN_PER_JOB` | Minimum target clips per job (default: `3`) |
+| `CLIP_MAX_PER_JOB` | Maximum target clips per job (default: `6`, absolute cap `6`) |
+| `CLIP_MODE` | Dynamic clip mode: `quality_first`, `balanced` (default), `volume` |
+| `CLIP_PROVIDER_PRIMARY` | Optional primary provider override for clip analysis (`gemini`, `openai`, `qwen`) |
+| `CLIP_PROVIDER_FALLBACKS` | Optional comma-separated fallback providers for clip analysis (e.g. `openai,qwen`) |
+| `CLIP_PROVIDER_TIMEOUT_SEC` | Timeout per provider attempt before moving to fallback (default: `30`) |
 | `SHORTS_FINAL_PROFILE` | Final export profile: `auto`, `hd`, or `4k` |
 | `SHORTS_FAST_TRIM_COPY` | Fast clip trim with stream copy before reframing (default: true) |
 | `SHORTS_FFMPEG_THREADS` | Force ffmpeg thread count (default: 0 = auto) |
@@ -301,6 +307,12 @@ Navigate to **`http://localhost:5175`**
 | `QA_TARGET_LUFS` | Loudness target for publish QA in LUFS (default: -14.0) |
 | `QA_LUFS_TOLERANCE` | Allowed LUFS delta from target (default: ±1.5) |
 | `QA_SUBTITLE_OVERFLOW_BLOCK` | Whether subtitle overflow risk `high` should fail QA (`true`) or only warn (`false`, default) |
+| `QUALITY_GATE_V2_ENABLED` | Enable Quality Gate v2 before publish (default: true) |
+| `QG_SUBTITLE_SAFE_ZONE_ENABLED` | Enable subtitle safe-zone check (default: true) |
+| `QG_SUBTITLE_MAX_CHARS_PER_LINE` | Max subtitle chars per line before warning/fail (default: 32) |
+| `QG_AUDIO_CLIPPING_THRESHOLD` | Audio peak threshold for clipping fail (default: 0.98) |
+| `QG_BLACK_FRAME_THRESHOLD` | Black-frame ratio threshold for opening/ending fail (default: 0.92) |
+| `QG_BLACK_FRAME_EDGE_SECONDS` | Edge-window seconds used by black-frame check metadata (default: 1.0) |
 | `OPENAI_INPUT_PRICE_PER_1M` | OpenAI input token price per 1M for cost estimate |
 | `OPENAI_OUTPUT_PRICE_PER_1M` | OpenAI output token price per 1M for cost estimate |
 | `ELEVENLABS_COST_PER_MIN_USD` | Estimated ElevenLabs dubbing cost per minute |
@@ -313,6 +325,66 @@ Navigate to **`http://localhost:5175`**
 | `FAL_KEY` | fal.ai — required for AI Shorts |
 | `ELEVENLABS_API_KEY` | ElevenLabs — required for voiceover/dubbing |
 | `UPLOAD_POST_API_KEY` | Upload-Post — required, for social posting |
+
+### Clip Count Modes (Clip Generator)
+
+- `quality_first`: prioritizes highest-confidence clips and keeps output close to minimum.
+- `balanced`: adapts clip count using source duration, candidate volume, and confidence.
+- `volume`: takes as many eligible clips as possible up to configured maximum.
+
+Example:
+
+```env
+CLIP_MIN_PER_JOB=3
+CLIP_MAX_PER_JOB=6
+CLIP_MODE=balanced
+```
+
+Note: maximum clip count per job is hard-limited to `6`.
+
+### Provider Auto Fallback (Clip Analysis)
+
+If configured, clip analysis can automatically retry using fallback providers when the primary provider fails with retryable errors:
+
+- timeout
+- rate-limit / quota (`429`)
+- temporary server/provider issues (`5xx`)
+
+Fallback is **not** used for permanent auth/request errors such as:
+
+- invalid API key / unauthorized (`401`, `403`)
+- bad request / invalid prompt (`400`)
+
+Example:
+
+```env
+CLIP_PROVIDER_PRIMARY=gemini
+CLIP_PROVIDER_FALLBACKS=openai,qwen
+CLIP_PROVIDER_TIMEOUT_SEC=25
+```
+
+Job metadata now includes additive provider tracing fields:
+
+- `clip_provider_primary`
+- `clip_provider_attempts`
+- `clip_provider_used`
+- `clip_provider_fallback_reason`
+
+### Quality Gate v2 (Pre-Publish)
+
+Quality Gate v2 runs **before publish** (`/api/social/post` and `/api/batch/publish`):
+
+- `high` severity => publish blocked
+- `medium` severity => publish allowed with warning
+- `low/info` => note only
+
+Checks:
+- subtitle safe zone
+- max chars per subtitle line
+- audio clipping threshold
+- black frame opening/ending threshold
+
+Quality result is saved additively under `quality_gate_v2_by_platform` in clip metadata.
 
 ---
 

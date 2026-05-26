@@ -4,9 +4,7 @@ services:
       - APP_ENV=development
       - ENABLE_API_DOCS=true
       - AI_VIDEO_USE_FALLBACK=true
-    ports:
-      - "8000:8000"
 
   nginx:
     ports:
-      - "80:80"
+      - "8000:80"
