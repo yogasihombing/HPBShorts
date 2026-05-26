@@ -28,8 +28,11 @@ class VideoEditor:
         
         # Wait for processing
         print("⏳ Waiting for video processing by Gemini...")
+        upload_name = file_upload.name
+        if not upload_name:
+            raise Exception("Gemini upload returned empty file name.")
         while True:
-            file_info = self.client.files.get(name=file_upload.name)
+            file_info = self.client.files.get(name=upload_name)
             if file_info.state == "ACTIVE":
                 print("✅ Video processed and ready.")
                 return file_upload
@@ -120,11 +123,12 @@ class VideoEditor:
             )
         )
         
-        print(f"🔍 DEBUG: Gemini Raw Response:\n{response.text}")
+        raw_text = response.text or ""
+        print(f"🔍 DEBUG: Gemini Raw Response:\n{raw_text}")
 
         try:
             # Clean response text (remove potential markdown blocks)
-            text = response.text
+            text = raw_text
             if text.startswith("```json"):
                 text = text[7:]
             elif text.startswith("```"):
@@ -147,7 +151,7 @@ class VideoEditor:
                 
             return json.loads(text)
         except json.JSONDecodeError:
-            print(f"❌ Failed to parse JSON: {response.text}")
+            print(f"❌ Failed to parse JSON: {raw_text}")
             return None
 
     def get_effects_config(self, video_file_obj, duration, fps=30, width=None, height=None, transcript=None):
@@ -216,11 +220,12 @@ class VideoEditor:
             )
         )
 
-        print(f"🔍 DEBUG: Gemini Raw Response:\n{response.text}")
+        raw_text = response.text or ""
+        print(f"🔍 DEBUG: Gemini Raw Response:\n{raw_text}")
 
         try:
             # Clean response text (remove potential markdown blocks)
-            text = response.text
+            text = raw_text
             if text.startswith("```json"):
                 text = text[7:]
             elif text.startswith("```"):
@@ -242,7 +247,7 @@ class VideoEditor:
 
             return json.loads(text)
         except json.JSONDecodeError:
-            print(f"❌ Failed to parse effects config JSON: {response.text}")
+            print(f"❌ Failed to parse effects config JSON: {raw_text}")
             return None
 
     @staticmethod

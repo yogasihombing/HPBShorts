@@ -73,6 +73,14 @@ const SubtitleBlock: React.FC<SubtitleBlockProps> = ({
   const activeIndex = getActiveWordIndex(block.words, currentTimeMs);
 
   const positionStyle = POSITION_MAP[position] ?? POSITION_MAP.bottom;
+  const manualPositionStyle: React.CSSProperties =
+    typeof config.positionYPercent === "number"
+      ? {
+          top: `${config.positionYPercent}%`,
+          bottom: "auto",
+          transform: "translateY(-50%)",
+        }
+      : {};
   const fontStack = getFontStack(style.fontFamily);
 
   // Background box style
@@ -96,6 +104,7 @@ const SubtitleBlock: React.FC<SubtitleBlockProps> = ({
         display: "flex",
         justifyContent: "center",
         ...positionStyle,
+        ...manualPositionStyle,
       }}
     >
       <div
@@ -138,6 +147,16 @@ interface WordSpanProps {
   wordStartMs: number;
   blockStartMs: number;
 }
+
+const CASE_TO_TEXT_TRANSFORM: Record<
+  SubtitleConfig["style"]["caseMode"],
+  React.CSSProperties["textTransform"]
+> = {
+  normal: "none",
+  upper: "uppercase",
+  lower: "lowercase",
+  title: "capitalize",
+};
 
 const WordSpan: React.FC<WordSpanProps> = ({
   word,
@@ -209,7 +228,12 @@ const WordSpan: React.FC<WordSpanProps> = ({
       style={{
         fontFamily: fontStack,
         fontSize: style.fontSize,
-        fontWeight: 700,
+        fontWeight: style.fontWeight || 700,
+        fontStyle: style.italic ? "italic" : "normal",
+        textDecoration: style.underline ? "underline" : "none",
+        textTransform: CASE_TO_TEXT_TRANSFORM[style.caseMode || "normal"],
+        letterSpacing: `${style.letterSpacing ?? 0}px`,
+        lineHeight: style.lineHeight ?? 1.3,
         color: animation === "karaoke" && isActive ? undefined : color,
         textShadow:
           animation !== "karaoke"

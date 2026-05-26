@@ -11,10 +11,28 @@ def transcribe_audio(video_path):
 
     print(f"🎙️  Transcribing audio from: {video_path}")
 
-    # Run on CPU with INT8 quantization for speed
-    model = WhisperModel("base", device="cpu", compute_type="int8")
+    whisper_model = os.getenv("WHISPER_MODEL_SIZE", "small")
+    whisper_beam_size = int(os.getenv("WHISPER_BEAM_SIZE", "5"))
+    whisper_best_of = int(os.getenv("WHISPER_BEST_OF", "5"))
+    whisper_vad = os.getenv("WHISPER_VAD_FILTER", "true").lower() in ("1", "true", "yes")
+    whisper_compute = os.getenv("WHISPER_COMPUTE_TYPE", "int8")
 
-    segments, info = model.transcribe(video_path, word_timestamps=True)
+    print(
+        f"🎛️ Whisper config: model={whisper_model}, beam={whisper_beam_size}, "
+        f"best_of={whisper_best_of}, vad={whisper_vad}, compute={whisper_compute}"
+    )
+
+    model = WhisperModel(whisper_model, device="cpu", compute_type=whisper_compute)
+
+    segments, info = model.transcribe(
+        video_path,
+        word_timestamps=True,
+        beam_size=whisper_beam_size,
+        best_of=whisper_best_of,
+        temperature=0.0,
+        condition_on_previous_text=True,
+        vad_filter=whisper_vad,
+    )
 
     transcript = {
         "segments": [],
@@ -30,8 +48,11 @@ def transcribe_audio(video_path):
         }
         if segment.words:
             for word in segment.words:
+                cleaned_word = (word.word or "").strip()
+                if not cleaned_word:
+                    continue
                 seg_data["words"].append({
-                    "word": word.word.strip(),
+                    "word": cleaned_word,
                     "start": word.start,
                     "end": word.end
                 })
@@ -221,4 +242,3 @@ def burn_subtitles(video_path, srt_path, output_path, alignment=2, fontsize=16,
         raise Exception(f"FFmpeg failed: {result.stderr.decode()}")
 
     return True
-

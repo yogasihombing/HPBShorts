@@ -53,7 +53,7 @@ export default function ResultCard({ clip, index, jobId, uploadPostKey, uploadUs
     // Initialize/Reset form when modal opens
     useEffect(() => {
         if (showModal) {
-            setPostTitle(clip.video_title_for_youtube_short || "Viral Short");
+            setPostTitle(clip.video_title_for_youtube_short || "Short Viral");
             setPostDescription(clip.video_description_for_instagram || clip.video_description_for_tiktok || "");
             setIsScheduling(false);
             setScheduleDate("");
@@ -68,7 +68,7 @@ export default function ResultCard({ clip, index, jobId, uploadPostKey, uploadUs
             const apiKey = geminiApiKey || localStorage.getItem('gemini_key');
 
             if (!apiKey) {
-                throw new Error("Gemini API Key is missing. Please set it in Settings.");
+                throw new Error("API Key Gemini belum diatur. Silakan atur di Pengaturan.");
             }
 
             // Try Remotion effects endpoint first
@@ -261,7 +261,7 @@ export default function ResultCard({ clip, index, jobId, uploadPostKey, uploadUs
             console.log('[Translate] API Key available:', !!apiKey);
 
             if (!apiKey) {
-                throw new Error("ElevenLabs API Key is missing. Please set it in Settings.");
+                throw new Error("API Key ElevenLabs belum diatur. Silakan atur di Pengaturan.");
             }
 
             const requestBody = {
@@ -317,18 +317,18 @@ export default function ResultCard({ clip, index, jobId, uploadPostKey, uploadUs
 
     const handlePost = async () => {
         if (!uploadPostKey || !uploadUserId) {
-            setPostResult({ success: false, msg: "Missing API Key or User ID." });
+            setPostResult({ success: false, msg: "API Key atau User ID belum diatur." });
             return;
         }
 
         const selectedPlatforms = Object.keys(platforms).filter(k => platforms[k]);
         if (selectedPlatforms.length === 0) {
-            setPostResult({ success: false, msg: "Select at least one platform." });
+            setPostResult({ success: false, msg: "Pilih minimal satu platform." });
             return;
         }
 
         if (isScheduling && !scheduleDate) {
-            setPostResult({ success: false, msg: "Please select a date and time." });
+            setPostResult({ success: false, msg: "Silakan pilih tanggal dan waktu." });
             return;
         }
 
@@ -369,14 +369,14 @@ export default function ResultCard({ clip, index, jobId, uploadPostKey, uploadUs
                 }
             }
 
-            setPostResult({ success: true, msg: isScheduling ? "Scheduled successfully!" : "Posted successfully!" });
+            setPostResult({ success: true, msg: isScheduling ? "Berhasil dijadwalkan!" : "Berhasil dipublikasikan!" });
             setTimeout(() => {
                 setShowModal(false);
                 setPostResult(null);
             }, 3000);
 
         } catch (e) {
-            setPostResult({ success: false, msg: `Failed: ${e.message}` });
+            setPostResult({ success: false, msg: `Gagal: ${e.message}` });
         } finally {
             setPosting(false);
         }
@@ -414,8 +414,8 @@ export default function ResultCard({ clip, index, jobId, uploadPostKey, uploadUs
                 {isEditing && (
                     <div className="absolute inset-0 bg-black/60 backdrop-blur-sm flex flex-col items-center justify-center z-10 p-4 text-center">
                         <Loader2 size={32} className="text-primary animate-spin mb-3" />
-                        <span className="text-xs font-bold text-white uppercase tracking-wider">AI Magic in Progress...</span>
-                        <span className="text-[10px] text-zinc-400 mt-1">Applying viral edits & zooms</span>
+                        <span className="text-xs font-bold text-white uppercase tracking-wider">Proses AI sedang berjalan...</span>
+                        <span className="text-[10px] text-zinc-400 mt-1">Menerapkan edit viral & zoom</span>
                     </div>
                 )}
             </div>
@@ -424,7 +424,7 @@ export default function ResultCard({ clip, index, jobId, uploadPostKey, uploadUs
             <div className="flex-1 p-4 md:p-5 flex flex-col bg-[#121214] overflow-hidden min-w-0">
                 <div className="mb-4">
                     <h3 className="text-base font-bold text-white leading-tight line-clamp-2 mb-2 break-words" title={clip.video_title_for_youtube_short}>
-                        {clip.video_title_for_youtube_short || "Viral Clip Generated"}
+                        {clip.video_title_for_youtube_short || "Klip Viral Berhasil Dibuat"}
                     </h3>
                     <div className="flex flex-wrap gap-2 text-[10px] text-zinc-500 font-mono">
                         <span className="bg-white/5 px-1.5 py-0.5 rounded border border-white/5 shrink-0">{Math.floor(clip.end - clip.start)}s</span>
@@ -438,10 +438,10 @@ export default function ResultCard({ clip, index, jobId, uploadPostKey, uploadUs
                     {/* YouTube */}
                     <div className="bg-black/20 rounded-lg p-3 border border-white/5">
                         <div className="flex items-center gap-2 text-[10px] font-bold text-red-400 mb-1.5 uppercase tracking-wider">
-                            <Youtube size={12} className="shrink-0" /> <span className="truncate">YouTube Title</span>
+                            <Youtube size={12} className="shrink-0" /> <span className="truncate">Judul YouTube</span>
                         </div>
                         <p className="text-xs text-zinc-300 select-all break-words">
-                            {clip.video_title_for_youtube_short || "Viral Short Video"}
+                            {clip.video_title_for_youtube_short || "Video Short Viral"}
                         </p>
                     </div>
 
@@ -451,7 +451,7 @@ export default function ResultCard({ clip, index, jobId, uploadPostKey, uploadUs
                             <Video size={12} className="text-cyan-400 shrink-0" />
                             <span className="text-zinc-500">/</span>
                             <Instagram size={12} className="text-pink-400 shrink-0" />
-                            <span className="truncate">Caption</span>
+                            <span className="truncate">Keterangan</span>
                         </div>
                         <p className="text-xs text-zinc-300 line-clamp-3 hover:line-clamp-none transition-all cursor-pointer select-all break-words">
                             {clip.video_description_for_tiktok || clip.video_description_for_instagram}
@@ -475,7 +475,7 @@ export default function ResultCard({ clip, index, jobId, uploadPostKey, uploadUs
                         className="col-span-1 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white rounded-lg text-xs font-bold shadow-lg shadow-purple-500/20 transition-all active:scale-[0.98] flex items-center justify-center gap-2 mb-1 truncate px-1"
                     >
                         {isEditing ? <Loader2 size={14} className="animate-spin" /> : <Wand2 size={14} />}
-                        {isEditing ? 'Editing...' : 'Auto Edit'}
+                        {isEditing ? 'Mengedit...' : 'Edit Otomatis'}
                     </button>
 
                     <button
@@ -484,7 +484,7 @@ export default function ResultCard({ clip, index, jobId, uploadPostKey, uploadUs
                         className="col-span-1 py-2 bg-gradient-to-r from-yellow-600 to-orange-600 hover:from-yellow-500 hover:to-orange-500 text-white rounded-lg text-xs font-bold shadow-lg shadow-orange-500/20 transition-all active:scale-[0.98] flex items-center justify-center gap-2 mb-1 truncate px-1"
                     >
                         {isSubtitling ? <Loader2 size={14} className="animate-spin" /> : <Type size={14} />}
-                        {isSubtitling ? 'Adding...' : 'Subtitles'}
+                        {isSubtitling ? 'Menambahkan...' : 'Subtitle'}
                     </button>
 
                     <button
@@ -493,7 +493,7 @@ export default function ResultCard({ clip, index, jobId, uploadPostKey, uploadUs
                         className="col-span-1 py-2 bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 text-black rounded-lg text-xs font-bold shadow-lg shadow-yellow-500/20 transition-all active:scale-[0.98] flex items-center justify-center gap-2 mb-1 truncate px-1"
                     >
                         {isHooking ? <Loader2 size={14} className="animate-spin" /> : <Wand2 size={14} />}
-                        {isHooking ? 'Adding...' : 'Viral Hook'}
+                        {isHooking ? 'Menambahkan...' : 'Hook Viral'}
                     </button>
 
                     <button
@@ -502,21 +502,21 @@ export default function ResultCard({ clip, index, jobId, uploadPostKey, uploadUs
                         className="col-span-1 py-2 bg-gradient-to-r from-green-500 to-teal-600 hover:from-green-400 hover:to-teal-500 text-white rounded-lg text-xs font-bold shadow-lg shadow-green-500/20 transition-all active:scale-[0.98] flex items-center justify-center gap-2 mb-1 truncate px-1"
                     >
                         {isTranslating ? <Loader2 size={14} className="animate-spin" /> : <Languages size={14} />}
-                        {isTranslating ? 'Translating...' : 'Dub Voice'}
+                        {isTranslating ? 'Menerjemahkan...' : 'Sulih Suara'}
                     </button>
 
                     <button
                         onClick={() => setShowModal(true)}
                         className="col-span-1 py-2 bg-primary hover:bg-blue-600 text-white rounded-lg text-xs font-bold shadow-lg shadow-primary/20 transition-all active:scale-[0.98] flex items-center justify-center gap-2 truncate px-2"
                     >
-                        <Share2 size={14} className="shrink-0" /> Post
+                        <Share2 size={14} className="shrink-0" /> Publikasikan
                     </button>
                     <button
                         onClick={async (e) => {
                             e.preventDefault();
                             try {
                                 const response = await fetch(currentVideoUrl);
-                                if (!response.ok) throw new Error('Download failed');
+                                if (!response.ok) throw new Error('Unduh gagal');
                                 const blob = await response.blob();
                                 const url = window.URL.createObjectURL(blob);
                                 const a = document.createElement('a');
@@ -528,13 +528,13 @@ export default function ResultCard({ clip, index, jobId, uploadPostKey, uploadUs
                                 window.URL.revokeObjectURL(url);
                                 document.body.removeChild(a);
                             } catch (err) {
-                                console.error('Download error:', err);
+                                console.error('Error unduh:', err);
                                 window.open(currentVideoUrl, '_blank');
                             }
                         }}
                         className="col-span-1 py-2 bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white rounded-lg text-xs font-medium transition-colors flex items-center justify-center gap-2 border border-white/5 truncate px-2"
                     >
-                        <Download size={14} className="shrink-0" /> Download
+                        <Download size={14} className="shrink-0" /> Unduh
                     </button>
                 </div>
             </div>
@@ -550,36 +550,36 @@ export default function ResultCard({ clip, index, jobId, uploadPostKey, uploadUs
                             <X size={20} />
                         </button>
 
-                        <h3 className="text-lg font-bold text-white mb-4">Post / Schedule</h3>
+                        <h3 className="text-lg font-bold text-white mb-4">Publikasi / Jadwalkan</h3>
 
                         {!uploadPostKey && (
                             <div className="mb-4 p-3 bg-yellow-500/10 border border-yellow-500/20 text-yellow-200 text-xs rounded-lg flex items-start gap-2">
                                 <AlertCircle size={14} className="mt-0.5 shrink-0" />
-                                <div>Configure API Key in Settings first.</div>
+                                <div>Atur API Key di Pengaturan terlebih dahulu.</div>
                             </div>
                         )}
 
                         <div className="space-y-4 mb-6">
                             {/* Title & Description */}
                             <div>
-                                <label className="block text-xs font-bold text-zinc-400 mb-1">Video Title</label>
+                                <label className="block text-xs font-bold text-zinc-400 mb-1">Judul Video</label>
                                 <input
                                     type="text"
                                     value={postTitle}
                                     onChange={(e) => setPostTitle(e.target.value)}
                                     className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-sm text-white focus:outline-none focus:border-primary/50 placeholder-zinc-600"
-                                    placeholder="Enter a catchy title..."
+                                    placeholder="Masukkan judul yang menarik..."
                                 />
                             </div>
 
                             <div>
-                                <label className="block text-xs font-bold text-zinc-400 mb-1">Caption / Description</label>
+                                <label className="block text-xs font-bold text-zinc-400 mb-1">Caption / Deskripsi</label>
                                 <textarea
                                     value={postDescription}
                                     onChange={(e) => setPostDescription(e.target.value)}
                                     rows={4}
                                     className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-sm text-white focus:outline-none focus:border-primary/50 placeholder-zinc-600 resize-none"
-                                    placeholder="Write a caption for your post..."
+                                    placeholder="Tulis caption untuk postingan Anda..."
                                 />
                             </div>
 
@@ -587,7 +587,7 @@ export default function ResultCard({ clip, index, jobId, uploadPostKey, uploadUs
                             <div className="p-3 bg-white/5 rounded-lg border border-white/5">
                                 <div className="flex items-center justify-between mb-2">
                                     <div className="flex items-center gap-2 text-sm text-white font-medium">
-                                        <Calendar size={16} className="text-purple-400" /> Schedule Post
+                                        <Calendar size={16} className="text-purple-400" /> Jadwalkan Postingan
                                     </div>
                                     <label className="relative inline-flex items-center cursor-pointer">
                                         <input type="checkbox" checked={isScheduling} onChange={(e) => setIsScheduling(e.target.checked)} className="sr-only peer" />
@@ -597,7 +597,7 @@ export default function ResultCard({ clip, index, jobId, uploadPostKey, uploadUs
 
                                 {isScheduling && (
                                     <div className="mt-3 animate-[fadeIn_0.2s_ease-out]">
-                                        <label className="block text-xs text-zinc-400 mb-1">Select Date & Time</label>
+                                        <label className="block text-xs text-zinc-400 mb-1">Pilih Tanggal & Waktu</label>
                                         <div className="relative">
                                             <input
                                                 type="datetime-local"
@@ -613,7 +613,7 @@ export default function ResultCard({ clip, index, jobId, uploadPostKey, uploadUs
 
                             {/* Platforms */}
                             <div>
-                                <label className="block text-xs font-bold text-zinc-400 mb-2">Select Platforms</label>
+                                <label className="block text-xs font-bold text-zinc-400 mb-2">Pilih Platform</label>
                                 <div className="grid grid-cols-1 gap-2">
                                     <label className="flex items-center gap-3 p-3 bg-white/5 rounded-lg cursor-pointer hover:bg-white/10 transition-colors border border-white/5">
                                         <input type="checkbox" checked={platforms.tiktok} onChange={e => setPlatforms({ ...platforms, tiktok: e.target.checked })} className="w-4 h-4 rounded border-zinc-600 bg-black/50 text-primary focus:ring-primary" />
@@ -643,7 +643,7 @@ export default function ResultCard({ clip, index, jobId, uploadPostKey, uploadUs
                             disabled={posting || !uploadPostKey}
                             className="w-full py-3 bg-primary hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl text-white font-bold transition-all flex items-center justify-center gap-2"
                         >
-                            {posting ? <><Loader2 size={16} className="animate-spin" /> {isScheduling ? 'Scheduling...' : 'Publishing...'}</> : <><Share2 size={16} /> {isScheduling ? 'Schedule Post' : 'Publish Now'}</>}
+                            {posting ? <><Loader2 size={16} className="animate-spin" /> {isScheduling ? 'Menjadwalkan...' : 'Mempublikasikan...'}</> : <><Share2 size={16} /> {isScheduling ? 'Jadwalkan Postingan' : 'Publikasikan Sekarang'}</>}
                         </button>
                     </div>
                 </div>

@@ -174,6 +174,18 @@ OpenShorts is free. You only pay for the AI APIs you use — and most have gener
 
 ---
 
+## AI Video Ops Docs
+
+- [AI Video Feature Guide](docs/AI_VIDEO_FEATURE.md)
+- [AI Video Operational SOP](docs/AI_VIDEO_OPERATIONAL_SOP.md)
+- [AI Video Admin Quick Reference](docs/AI_VIDEO_ADMIN_QUICK_REFERENCE.md)
+- [AI Video Incident Communication Templates](docs/AI_VIDEO_INCIDENT_COMMUNICATION_TEMPLATES.md)
+- [Production Go-Live Checklist](docs/PRODUCTION_GO_LIVE_CHECKLIST.md)
+- [Backup & Restore Runbook](docs/BACKUP_RESTORE_RUNBOOK.md)
+- [Production Monitoring Runbook](docs/PRODUCTION_MONITORING_RUNBOOK.md)
+
+---
+
 ## Getting Started
 
 ### 1. Clone
@@ -252,6 +264,47 @@ Navigate to **`http://localhost:5175`**
 | `AWS_S3_BUCKET` | Private bucket for clip backup |
 | `AWS_S3_PUBLIC_BUCKET` | Public bucket for gallery/avatars |
 | `MAX_CONCURRENT_JOBS` | Concurrent processing limit (default: 5) |
+| `MAX_FILE_SIZE_MB` | Max upload size for local video files (default: 4096) |
+| `WHISPER_SPEED_PROFILE` | Transcribe speed preset: `fast` (default), `balanced`, `accurate`, `auto` |
+| `WHISPER_MODEL_SIZE` | Whisper model size for transcription (`small` default) |
+| `WHISPER_BEAM_SIZE` | Beam search width for ASR accuracy/speed tradeoff (default: 1) |
+| `WHISPER_BEST_OF` | Best-of candidates for decoding (default: 1) |
+| `WHISPER_VAD_FILTER` | Voice activity filter to reduce timing drift (default: true) |
+| `WHISPER_CONDITION_ON_PREVIOUS_TEXT` | Use previous chunk as context (default: false for faster CPU decoding) |
+| `WHISPER_DEVICE` | Whisper device selection: `auto` (default), `cpu`, `cuda` |
+| `WHISPER_COMPUTE_TYPE` | Optional override for ctranslate2 compute type (`int8`, `float16`, etc.). Empty = auto by device |
+| `SHORTS_PROFILE` | Clip generator profile: `auto`, `hd_fast`, or `4k_max` |
+| `SHORTS_FINAL_PROFILE` | Final export profile: `auto`, `hd`, or `4k` |
+| `SHORTS_FAST_TRIM_COPY` | Fast clip trim with stream copy before reframing (default: true) |
+| `SHORTS_FFMPEG_THREADS` | Force ffmpeg thread count (default: 0 = auto) |
+| `SHORTS_TRACK_DETECT_INTERVAL` | Run face-tracking detection every N frames (default: 2) |
+| `SHORTS_FACE_DETECT_MAX_DIM` | Downscale max dimension for face detection (default: 960) |
+| `SHORTS_YOLO_DETECT_MAX_DIM` | Downscale max dimension for YOLO fallback (default: 960) |
+| `SHORTS_YOLO_INTERVAL_FRAMES` | Run YOLO fallback every N frames when no face is detected (default: 6) |
+| `SHORTS_SCENE_WARMUP_FRAMES` | Extra detection frames after scene cuts to stabilize framing lock (default: 6) |
+| `SHORTS_NO_FACE_YOLO_TRIGGER` | Force YOLO fallback after N consecutive face-misses (default: 2) |
+| `WHISPER_CPU_THREADS` | ctranslate2 CPU threads for whisper (default: 0 = auto) |
+| `WHISPER_NUM_WORKERS` | ctranslate2 worker count per process (default: 1) |
+| `WHISPER_CHUNK_LENGTH` | Whisper chunk length in seconds (default: 30) |
+| `YOUTUBE_WHISPER_SPEED_PROFILE` | Whisper speed profile override for URL ingest jobs (default: `auto`) |
+| `WHISPER_LANGUAGE_HINT` | Optional language code (e.g. `id`, `en`) to skip detection and speed up |
+| `CACHE_REUSE_ENABLED` | Reuse previous completed result for same source/provider/profile (default: true) |
+| `DAILY_BUDGET_TOTAL_USD` | Daily total spend cap across providers (0 = disabled) |
+| `DAILY_BUDGET_GEMINI_USD` | Daily Gemini spend cap (0 = disabled) |
+| `DAILY_BUDGET_OPENAI_USD` | Daily OpenAI spend cap (0 = disabled) |
+| `DAILY_BUDGET_ELEVENLABS_USD` | Daily ElevenLabs spend cap (0 = disabled) |
+| `DAILY_BUDGET_ALERT_RATIO` | Alert threshold ratio (default 0.8 = 80%) |
+| `PUBLISH_QA_ENABLED` | Enable fail-fast QA gate before social upload (default: true) |
+| `QA_BLACK_MAX_SEC` | Max black-frame duration allowed in a clip (default: 0.5s) |
+| `QA_AUDIO_CLIP_DB` | Audio clipping threshold in dB peak (default: -0.8dB) |
+| `QA_RATIO_TOLERANCE` | Allowed aspect-ratio delta from 9:16 safe area (default: 0.03) |
+| `QA_TARGET_LUFS` | Loudness target for publish QA in LUFS (default: -14.0) |
+| `QA_LUFS_TOLERANCE` | Allowed LUFS delta from target (default: ±1.5) |
+| `QA_SUBTITLE_OVERFLOW_BLOCK` | Whether subtitle overflow risk `high` should fail QA (`true`) or only warn (`false`, default) |
+| `OPENAI_INPUT_PRICE_PER_1M` | OpenAI input token price per 1M for cost estimate |
+| `OPENAI_OUTPUT_PRICE_PER_1M` | OpenAI output token price per 1M for cost estimate |
+| `ELEVENLABS_COST_PER_MIN_USD` | Estimated ElevenLabs dubbing cost per minute |
+| `BACKGROUND_WORKER_MODE` | `internal` (default) or `external` for separate worker service |
 
 **Client-side (encrypted in localStorage):**
 | Key | Description |
@@ -270,7 +323,7 @@ Navigate to **`http://localhost:5175`**
 - **Auto-Cleanup**: Automatic purging of old jobs (1h retention)
 - **Encrypted Keys**: API keys encrypted client-side, never stored server-side
 - **Upload Validation**: Image uploads validated for format and minimum size
-- **File Limits**: 2GB upload limit protection
+- **File Limits**: Configurable upload limit via `MAX_FILE_SIZE_MB` (default 4GB)
 
 ---
 

@@ -47,7 +47,7 @@ export default function GalleryCard({ clip }) {
         e.preventDefault();
         try {
             const response = await fetch(clip.url);
-            if (!response.ok) throw new Error('Download failed');
+            if (!response.ok) throw new Error('Unduh gagal');
             const blob = await response.blob();
             const url = window.URL.createObjectURL(blob);
             const a = document.createElement('a');
@@ -59,7 +59,7 @@ export default function GalleryCard({ clip }) {
             window.URL.revokeObjectURL(url);
             document.body.removeChild(a);
         } catch (err) {
-            console.error('Download error:', err);
+            console.error('Kesalahan unduh:', err);
             window.open(clip.url, '_blank');
         }
     };
@@ -111,13 +111,13 @@ export default function GalleryCard({ clip }) {
                     {/* YouTube Title */}
                     <div className="bg-black/20 rounded-lg p-2 border border-white/5 relative group/item">
                         <div className="flex items-center gap-1.5 text-[10px] font-bold text-red-400 mb-1 uppercase tracking-wider">
-                            <Youtube size={10} className="shrink-0" /> YouTube Title
+                            <Youtube size={10} className="shrink-0" /> Judul YouTube
                         </div>
                         <p className="text-xs text-zinc-300 select-all line-clamp-2 hover:line-clamp-none transition-all">{clip.title}</p>
                         <button
                             onClick={() => handleCopy(clip.title, 'yt')}
                             className="absolute top-2 right-2 p-1 text-zinc-500 hover:text-white transition-colors opacity-0 group-hover/item:opacity-100"
-                            title="Copy Title"
+                            title="Salin Judul"
                         >
                             {copied === 'yt' ? <Check size={12} className="text-green-400" /> : <Copy size={12} />}
                         </button>
@@ -128,7 +128,7 @@ export default function GalleryCard({ clip }) {
                         <div className="flex items-center gap-1.5 text-[10px] font-bold text-zinc-400 mb-1 uppercase tracking-wider">
                             <Video size={10} className="text-cyan-400 shrink-0" />
                             <span className="text-zinc-600">/</span>
-                            <Instagram size={10} className="text-pink-400 shrink-0" /> Caption
+                            <Instagram size={10} className="text-pink-400 shrink-0" /> Keterangan
                         </div>
                         <p className="text-xs text-zinc-300 select-all line-clamp-3 hover:line-clamp-none transition-all cursor-pointer">
                             {clip.tiktok_desc || clip.insta_desc}
@@ -136,7 +136,7 @@ export default function GalleryCard({ clip }) {
                         <button
                             onClick={() => handleCopy(clip.tiktok_desc || clip.insta_desc, 'caption')}
                             className="absolute top-2 right-2 p-1 text-zinc-500 hover:text-white transition-colors opacity-0 group-hover/item:opacity-100"
-                            title="Copy Caption"
+                            title="Salin Keterangan"
                         >
                             {copied === 'caption' ? <Check size={12} className="text-green-400" /> : <Copy size={12} />}
                         </button>
@@ -148,7 +148,7 @@ export default function GalleryCard({ clip }) {
                     onClick={handleDownload}
                     className="w-full py-2 bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white rounded-lg text-xs font-medium transition-colors flex items-center justify-center gap-2 border border-white/5"
                 >
-                    <Download size={14} className="shrink-0" /> Download Clip
+                    <Download size={14} className="shrink-0" /> Unduh Klip
                 </button>
             </div>
         </div>

@@ -9,8 +9,13 @@ export default {
       colors: {
         background: "#09090b",
         surface: "#18181b",
-        primary: "#3b82f6",
-        accent: "#8b5cf6",
+        primary: {
+          DEFAULT: "#6e102a",
+          dark: "#4f0b1e",
+          light: "#8a1c3e",
+          soft: "#b0677d",
+        },
+        accent: "#8a1c3e",
       },
       animation: {
         'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',

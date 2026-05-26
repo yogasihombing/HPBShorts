@@ -14,7 +14,7 @@ function Section({ title, children }) {
 }
 
 export default function Legal() {
-    const handleBack = () => {
+    const handleKembali = () => {
         window.location.hash = '';
     };
 
@@ -23,96 +23,97 @@ export default function Legal() {
             <header className="border-b border-white/5 sticky top-0 bg-bg/95 backdrop-blur z-10">
                 <div className="max-w-3xl mx-auto px-6 py-4 flex items-center">
                     <button
-                        onClick={handleBack}
+                        onClick={handleKembali}
                         className="text-zinc-400 hover:text-white flex items-center gap-2 text-sm"
                     >
-                        <ArrowLeft size={16} /> Back
+                        <ArrowLeft size={16} /> Kembali
                     </button>
                 </div>
             </header>
 
             <main className="max-w-3xl mx-auto px-6 py-12">
-                <h1 className="text-3xl md:text-4xl font-bold mb-2">Terms & Privacy</h1>
-                <p className="text-zinc-500 text-sm mb-10">Last updated: {LAST_UPDATED}</p>
+                <h1 className="text-3xl md:text-4xl font-bold mb-2">Syarat & Privasi</h1>
+                <p className="text-zinc-500 text-sm mb-10">Pembaruan terakhir: {LAST_UPDATED}</p>
 
-                <Section title="The short version">
+                <Section title="Versi singkat">
                     <p>
-                        OpenShorts is a free, open-source AI clip generator. There are no accounts, no payments, and we
-                        do not persistently store the videos you upload or the clips we generate. By using the Service
-                        you agree to the points below.
+                        Hits Pemuda Batak adalah generator klip AI gratis dan open-source. Tidak ada akun, tidak ada pembayaran,
+                        dan kami tidak menyimpan permanen video yang Anda unggah atau klip yang kami hasilkan. Dengan
+                        menggunakan Layanan ini, Anda menyetujui poin-poin di bawah.
                     </p>
                 </Section>
 
-                <Section title="Service is provided as-is">
+                <Section title="Layanan disediakan apa adanya">
                     <p>
-                        The Service is offered for free, on a best-effort basis, with no warranties of any kind and no
-                        guarantee of uptime, accuracy, or fitness for any particular purpose. To the maximum extent
-                        permitted by law, we are not liable for any damages arising from your use of the Service.
+                        Layanan ini disediakan gratis, berbasis best-effort, tanpa jaminan apa pun termasuk ketersediaan,
+                        akurasi, atau kesesuaian untuk tujuan tertentu. Sejauh diizinkan hukum, kami tidak bertanggung
+                        jawab atas kerugian apa pun yang timbul dari penggunaan Layanan.
                     </p>
                 </Section>
 
-                <Section title="You are responsible for what you upload">
+                <Section title="Anda bertanggung jawab atas konten yang diunggah">
                     <p>
-                        Before processing a video, you must affirmatively confirm — via the checkbox in the upload
-                        interface — that you own the content or have the rights to process it. By doing so you
-                        represent and warrant that:
+                        Sebelum memproses video, Anda wajib mengonfirmasi secara aktif — melalui checkbox pada antarmuka
+                        unggah — bahwa Anda memiliki konten tersebut atau memiliki hak untuk memprosesnya. Dengan
+                        konfirmasi tersebut, Anda menyatakan dan menjamin bahwa:
                     </p>
                     <ul className="list-disc pl-6 space-y-1">
-                        <li>You own all rights to the content, or have a valid license or permission to process it;</li>
-                        <li>The content does not infringe any third-party copyright, trademark, privacy, or other right;</li>
-                        <li>The content is not unlawful, defamatory, or otherwise prohibited.</li>
+                        <li>Anda memiliki seluruh hak atas konten, atau memiliki lisensi/izin sah untuk memprosesnya;</li>
+                        <li>Konten tidak melanggar hak cipta, merek dagang, privasi, atau hak pihak ketiga lainnya;</li>
+                        <li>Konten tidak melanggar hukum, tidak mencemarkan nama baik, dan tidak dilarang.</li>
                     </ul>
                     <p>
-                        If you submit content you do not have rights to, that is your responsibility, not ours. You
-                        agree to indemnify OpenShorts and its contributors against any third-party claim arising from
-                        content you submitted.
+                        Jika Anda mengirim konten tanpa hak yang sah, itu menjadi tanggung jawab Anda, bukan kami. Anda
+                        setuju membebaskan Hits Pemuda Batak dan para kontributornya dari klaim pihak ketiga yang timbul dari
+                        konten yang Anda kirim.
                     </p>
                 </Section>
 
-                <Section title="What we keep, and for how long">
+                <Section title="Data yang kami simpan dan durasinya">
                     <ul className="list-disc pl-6 space-y-1">
                         <li>
-                            <strong className="text-white">Uploaded videos and generated clips:</strong> deleted with
-                            their job, typically within 1 hour. Not backed up off-server in our hosted deployment.
+                            <strong className="text-white">Video unggahan dan klip hasil generate:</strong> dihapus
+                            bersama job-nya, biasanya dalam 1 jam. Tidak dibackup ke luar server pada deployment hosted kami.
                         </li>
                         <li>
-                            <strong className="text-white">Attestation record (IP, user-agent, timestamp, source):</strong>{' '}
-                            kept in memory with the job and discarded when the job is purged (≈1 hour). Used only to
-                            evidence the ownership confirmation in case of a takedown or dispute.
+                            <strong className="text-white">Catatan atestasi (IP, user-agent, timestamp, sumber):</strong>{' '}
+                            disimpan di memori bersama job dan dibuang saat job dipurge (≈1 jam). Hanya digunakan untuk
+                            bukti konfirmasi kepemilikan saat ada takedown atau sengketa.
                         </li>
                         <li>
-                            <strong className="text-white">Standard server access logs:</strong> retained up to 30 days
-                            for debugging and abuse prevention.
+                            <strong className="text-white">Log akses server standar:</strong> disimpan hingga 30 hari
+                            untuk debugging dan pencegahan penyalahgunaan.
                         </li>
                         <li>
-                            <strong className="text-white">API keys (Gemini, ElevenLabs, Upload-Post):</strong> stored
-                            encrypted in your browser's <code className="text-zinc-200">localStorage</code>. They are
-                            sent as request headers when a feature needs them, used to call the relevant third party,
-                            and never written to our database or disk.
+                            <strong className="text-white">API key (Gemini, ElevenLabs, Upload-Post):</strong> disimpan
+                            terenkripsi di <code className="text-zinc-200">localStorage</code> browser Anda. Key hanya
+                            dikirim sebagai header request saat fitur membutuhkannya, dipakai untuk memanggil pihak ketiga
+                            terkait, dan tidak pernah ditulis ke database atau disk kami.
                         </li>
                     </ul>
-                    <p>We do not sell, rent, or share your data with third parties for advertising or any unrelated purpose.</p>
+                    <p>Kami tidak menjual, menyewakan, atau membagikan data Anda ke pihak ketiga untuk iklan atau tujuan lain yang tidak relevan.</p>
                 </Section>
 
-                <Section title="Third-party APIs">
+                <Section title="API pihak ketiga">
                     <p>
-                        When you use a feature that requires it, OpenShorts forwards relevant data to the third-party
-                        API for which you provided a key — Google Gemini (AI analysis), ElevenLabs (optional dubbing),
-                        Upload-Post (optional social posting). Those services have their own terms and privacy policies
-                        which apply in addition to this notice.
+                        Saat Anda memakai fitur yang membutuhkannya, Hits Pemuda Batak meneruskan data relevan ke API pihak ketiga
+                        sesuai key yang Anda berikan — Google Gemini (analisis AI), ElevenLabs (sulih suara opsional),
+                        Upload-Post (posting media sosial opsional). Layanan tersebut punya syarat dan kebijakan privasi
+                        masing-masing yang berlaku selain pemberitahuan ini.
                     </p>
                 </Section>
 
                 <Section title="Your rights (EU / EEA / UK)">
                     <p>
-                        Under the GDPR / UK GDPR you have the right to access, rectify, erase, restrict, object to, or
-                        port your personal data. Because we do not hold accounts and job data is purged within an hour,
-                        most requests are auto-satisfied by the retention schedule. For anything else, file a request
+                        Berdasarkan GDPR / UK GDPR, Anda berhak mengakses, memperbaiki, menghapus, membatasi, menolak,
+                        atau memindahkan data pribadi Anda. Karena kami tidak menyimpan akun dan data job dipurge dalam
+                        satu jam, sebagian besar permintaan otomatis terpenuhi oleh jadwal retensi. Untuk hal lain, ajukan
+                        permintaan melalui
                         via{' '}
                         <a className="text-primary underline" href={ISSUES_URL} target="_blank" rel="noopener noreferrer">
-                            GitHub Issues
+                            Isu GitHub
                         </a>
-                        . You may also lodge a complaint with your local supervisory authority (in Spain: AEPD,{' '}
+                        . Anda juga dapat mengajukan keluhan ke otoritas pengawas setempat (di Spanyol: AEPD,{' '}
                         <a className="text-primary underline" href="https://www.aepd.es" target="_blank" rel="noopener noreferrer">
                             aepd.es
                         </a>
@@ -120,38 +121,38 @@ export default function Legal() {
                     </p>
                 </Section>
 
-                <Section title="Copyright takedowns">
+                <Section title="Penghapusan hak cipta">
                     <p>
-                        If you believe content processed through the Service infringes your copyright, open an issue at{' '}
+                        Jika Anda meyakini konten yang diproses melalui Layanan melanggar hak cipta Anda, buat issue di{' '}
                         <a className="text-primary underline" href={ISSUES_URL} target="_blank" rel="noopener noreferrer">
                             {ISSUES_URL}
                         </a>{' '}
-                        with: identification of the work, identification of the allegedly infringing material (job ID,
-                        URL, or sufficient detail to locate it), your contact information, and a statement that you are
-                        authorized to act on behalf of the rights holder. Note that uploaded content is typically
-                        deleted within 1 hour, so most takedowns are auto-resolved by retention.
+                        dengan: identitas karya, identitas materi yang diduga melanggar (job ID, URL, atau detail
+                        yang cukup untuk ditemukan), info kontak Anda, dan pernyataan bahwa Anda berwenang bertindak
+                        atas nama pemegang hak. Perlu diketahui konten unggahan biasanya dihapus dalam 1 jam, sehingga
+                        sebagian besar takedown terselesaikan otomatis oleh retensi.
                     </p>
                 </Section>
 
-                <Section title="Self-hosted instances">
+                <Section title="Instans self-hosted">
                     <p>
-                        OpenShorts is open source and may be self-hosted. This notice applies only to the hosted
-                        version we operate. Self-hosted instances are operated by their respective administrators, and
-                        their data handling, retention, and policies are their responsibility, not ours.
+                        Hits Pemuda Batak bersifat open-source dan dapat di-self-host. Pemberitahuan ini hanya berlaku untuk
+                        versi hosted yang kami operasikan. Instans self-hosted dioperasikan oleh administrator masing-masing,
+                        dan pengelolaan data, retensi, serta kebijakannya menjadi tanggung jawab mereka, bukan kami.
                     </p>
                 </Section>
 
-                <Section title="Changes & contact">
+                <Section title="Perubahan & kontak">
                     <p>
-                        We may update this notice from time to time; the "Last updated" date above reflects the most
-                        recent revision. Continued use after a change constitutes acceptance. For any other question,
-                        please use{' '}
+                        Kami dapat memperbarui pemberitahuan ini dari waktu ke waktu; tanggal "Pembaruan terakhir" di atas
+                        menunjukkan revisi terbaru. Penggunaan berlanjut setelah perubahan berarti Anda menyetujui.
+                        Untuk pertanyaan lain, silakan gunakan{' '}
                         <a className="text-primary underline" href={ISSUES_URL} target="_blank" rel="noopener noreferrer">
-                            GitHub Issues
+                            Isu GitHub
                         </a>
                         .
                     </p>
-                    <p>This notice is governed by the laws of Spain.</p>
+                    <p>Pemberitahuan ini tunduk pada hukum Spanyol.</p>
                 </Section>
             </main>
         </div>

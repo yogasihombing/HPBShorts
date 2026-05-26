@@ -33,7 +33,7 @@ export default function UGCGallery() {
     return (
       <div className="flex items-center justify-center h-64">
         <Loader2 size={24} className="animate-spin text-violet-400" />
-        <span className="ml-2 text-zinc-400">Loading gallery...</span>
+        <span className="ml-2 text-zinc-400">Memuat galeri...</span>
       </div>
     );
   }
@@ -43,8 +43,8 @@ export default function UGCGallery() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-lg font-bold text-zinc-200">UGC Gallery</h2>
-          <p className="text-xs text-zinc-500">{videos.length} videos · {avatars.length} avatars</p>
+          <h2 className="text-lg font-bold text-zinc-200">Galeri UGC</h2>
+          <p className="text-xs text-zinc-500">{videos.length} video · {avatars.length} avatar</p>
         </div>
         <a
           href={getApiUrl('/gallery')}
@@ -52,7 +52,7 @@ export default function UGCGallery() {
           rel="noopener noreferrer"
           className="text-xs text-violet-400 hover:text-violet-300 flex items-center gap-1"
         >
-          <ExternalLink size={12} /> Public Gallery
+          <ExternalLink size={12} /> Galeri Publik
         </a>
       </div>
 
@@ -64,7 +64,7 @@ export default function UGCGallery() {
             tab === 'videos' ? 'bg-violet-500/20 text-violet-300' : 'text-zinc-400 hover:text-white'
           }`}
         >
-          <Film size={12} className="inline mr-1.5" />Videos ({videos.length})
+          <Film size={12} className="inline mr-1.5" />Video ({videos.length})
         </button>
         <button
           onClick={() => setTab('avatars')}
@@ -72,7 +72,7 @@ export default function UGCGallery() {
             tab === 'avatars' ? 'bg-violet-500/20 text-violet-300' : 'text-zinc-400 hover:text-white'
           }`}
         >
-          <User size={12} className="inline mr-1.5" />Avatars ({avatars.length})
+          <User size={12} className="inline mr-1.5" />Avatar ({avatars.length})
         </button>
       </div>
 
@@ -81,7 +81,7 @@ export default function UGCGallery() {
         videos.length === 0 ? (
           <div className="text-center py-16">
             <Film size={40} className="mx-auto text-zinc-700 mb-3" />
-            <p className="text-sm text-zinc-500">No videos yet. Generate one from AI Shorts.</p>
+            <p className="text-sm text-zinc-500">Belum ada video. Buat dulu dari AI Shorts.</p>
           </div>
         ) : (
           <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
@@ -97,7 +97,7 @@ export default function UGCGallery() {
         avatars.length === 0 ? (
           <div className="text-center py-16">
             <User size={40} className="mx-auto text-zinc-700 mb-3" />
-            <p className="text-sm text-zinc-500">No avatars yet. Generate actors from AI Shorts.</p>
+            <p className="text-sm text-zinc-500">Belum ada avatar. Buat aktor dari AI Shorts.</p>
           </div>
         ) : (
           <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 gap-3">
@@ -124,20 +124,20 @@ function AvatarCard({ avatar, copied, onCopy }) {
             <button
               onClick={() => onCopy(avatar.description, `avatar-${avatar.key}`)}
               className="absolute top-0 right-0 p-0.5 text-zinc-600 hover:text-zinc-300"
-              title="Copy prompt"
+              title="Salin prompt"
             >
               {copied === `avatar-${avatar.key}` ? <Check size={9} /> : <Copy size={9} />}
             </button>
           </div>
         ) : (
-          <p className="text-[9px] text-zinc-600 italic">No description</p>
+          <p className="text-[9px] text-zinc-600 italic">Tidak ada deskripsi</p>
         )}
         <a
           href={avatar.url}
           download
           className="block text-center text-[9px] bg-white/5 hover:bg-white/10 text-zinc-400 py-1 rounded-md transition-colors"
         >
-          <Download size={9} className="inline mr-0.5" />Download
+          <Download size={9} className="inline mr-0.5" />Unduh
         </a>
       </div>
     </div>
@@ -198,7 +198,7 @@ function VideoCard({ video, copied, onCopy }) {
       </div>
 
       <div className="p-2 space-y-1">
-        <h3 className="text-[11px] font-semibold text-zinc-200 truncate">{video.title || 'Untitled'}</h3>
+        <h3 className="text-[11px] font-semibold text-zinc-200 truncate">{video.title || 'Tanpa Judul'}</h3>
         <p className="text-[9px] text-zinc-500">
           {video.duration?.toFixed(0)}s · ${video.cost_estimate?.total?.toFixed(2) || '?'}
         </p>
@@ -208,7 +208,7 @@ function VideoCard({ video, copied, onCopy }) {
             <button
               onClick={() => onCopy(`${caption}\n${hashtags}`, `caption-${video.video_id}`)}
               className="absolute top-0 right-0 p-0.5 text-zinc-600 hover:text-zinc-300"
-              title="Copy caption"
+              title="Salin keterangan"
             >
               {copied === `caption-${video.video_id}` ? <Check size={9} /> : <Copy size={9} />}
             </button>
@@ -220,7 +220,7 @@ function VideoCard({ video, copied, onCopy }) {
             download
             className="flex-1 text-center text-[9px] bg-white/5 hover:bg-white/10 text-zinc-400 py-1 rounded-md transition-colors"
           >
-            <Download size={9} className="inline mr-0.5" />Download
+            <Download size={9} className="inline mr-0.5" />Unduh
           </a>
           <a
             href={getApiUrl(`/video/${video.video_id}`)}
@@ -228,7 +228,7 @@ function VideoCard({ video, copied, onCopy }) {
             rel="noopener noreferrer"
             className="flex-1 text-center text-[9px] bg-violet-500/10 hover:bg-violet-500/20 text-violet-400 py-1 rounded-md transition-colors"
           >
-            <ExternalLink size={9} className="inline mr-0.5" />View
+            <ExternalLink size={9} className="inline mr-0.5" />Lihat
           </a>
         </div>
       </div>

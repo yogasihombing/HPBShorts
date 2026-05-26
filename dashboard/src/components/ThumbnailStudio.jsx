@@ -2,7 +2,7 @@ import React, { useState, useRef, useCallback } from 'react';
 import { Upload, Image, Loader2, Send, Check, Download, ArrowRight, ArrowLeft, Sparkles, Video, Type, X, Plus, MessageSquare, FileText, Youtube, AlertCircle, CheckCircle2, Settings } from 'lucide-react';
 import { getApiUrl } from '../config';
 
-const STEPS = ['Input', 'Titles', 'Generate', 'Description', 'Publish'];
+const STEPS = ['Input', 'Judul', 'Generate', 'Deskripsi', 'Publikasi'];
 
 function StepIndicator({ currentStep }) {
   return (
@@ -80,7 +80,7 @@ function DragDropZone({ label, accept, onFile, file, onClear, icon: Icon }) {
     >
       <Icon size={24} className="mx-auto text-zinc-500 mb-2" />
       <p className="text-sm text-zinc-400">{label}</p>
-      <p className="text-xs text-zinc-600 mt-1">Drop or click to upload</p>
+      <p className="text-xs text-zinc-600 mt-1">Seret atau klik untuk unggah</p>
       <input
         ref={inputRef}
         type="file"
@@ -165,7 +165,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
 
   // --- Step 1: Analyze Video ---
   const handleAnalyze = async () => {
-    if (!geminiApiKey) return alert('Please set your Gemini API key in Settings first.');
+    if (!geminiApiKey) return alert('Silakan atur API key Gemini Anda di Pengaturan terlebih dahulu.');
     setIsAnalyzing(true);
 
     try {
@@ -177,7 +177,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
       } else if (videoFile) {
         formData.append('file', videoFile);
       } else {
-        return alert('Please upload a video file.');
+        return alert('Silakan unggah file video.');
       }
 
       const res = await fetch(getApiUrl('/api/thumbnail/analyze'), {
@@ -273,11 +273,11 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
     }
   };
 
-  // --- Step 3: Generate Thumbnails ---
+  // --- Step 3: Buat Thumbnail ---
   const handleGenerate = async () => {
-    if (!geminiApiKey) return alert('Please set your Gemini API key in Settings first.');
+    if (!geminiApiKey) return alert('Silakan atur API key Gemini Anda di Pengaturan terlebih dahulu.');
     const finalTitle = selectedTitle || manualTitle;
-    if (!finalTitle) return alert('Please select or enter a title first.');
+    if (!finalTitle) return alert('Silakan pilih atau masukkan judul terlebih dahulu.');
 
     setIsGenerating(true);
     setGeneratedThumbnails([]);
@@ -304,7 +304,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
 
       const data = await res.json();
       if (!data.thumbnails || data.thumbnails.length === 0) {
-        throw new Error('No thumbnails were generated. Your Gemini API key may not have access to image generation.');
+        throw new Error('Thumbnail tidak berhasil dibuat. API key Gemini Anda mungkin belum memiliki akses image generation.');
       }
       setGeneratedThumbnails(data.thumbnails);
     } catch (e) {
@@ -314,7 +314,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
     }
   };
 
-  const handleDownload = async (url) => {
+  const handleUnduh = async (url) => {
     try {
       const response = await fetch(getApiUrl(url));
       const blob = await response.blob();
@@ -334,10 +334,10 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
 
   // --- Description Generation ---
   const handleGenerateDescription = async () => {
-    if (!geminiApiKey) return alert('Please set your Gemini API key in Settings first.');
+    if (!geminiApiKey) return alert('Silakan atur API key Gemini Anda di Pengaturan terlebih dahulu.');
     const finalTitle = selectedTitle || manualTitle;
-    if (!finalTitle) return alert('Please select a title first.');
-    if (!sessionId) return alert('No session available.');
+    if (!finalTitle) return alert('Silakan pilih judul terlebih dahulu.');
+    if (!sessionId) return alert('Sesi tidak tersedia.');
 
     setIsDescribing(true);
     try {
@@ -358,19 +358,19 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
       const data = await res.json();
       setDescription(data.description || '');
     } catch (e) {
-      alert(`Description generation failed: ${e.message}`);
+      alert(`Gagal membuat deskripsi: ${e.message}`);
     } finally {
       setIsDescribing(false);
     }
   };
 
-  // --- Publish to YouTube ---
+  // --- Publikasikan ke YouTube ---
   const handlePublish = async () => {
-    if (!uploadPostKey || !uploadUserId) return alert('Please configure your Upload-Post API key and user in Settings first.');
+    if (!uploadPostKey || !uploadUserId) return alert('Silakan atur API key Upload-Post dan user di Pengaturan terlebih dahulu.');
     const finalTitle = selectedTitle || manualTitle;
-    if (!finalTitle) return alert('No title selected.');
-    if (!selectedThumbnail) return alert('Please select a thumbnail first.');
-    if (!description) return alert('Please generate or write a description first.');
+    if (!finalTitle) return alert('Belum ada judul yang dipilih.');
+    if (!selectedThumbnail) return alert('Silakan pilih thumbnail terlebih dahulu.');
+    if (!description) return alert('Silakan buat atau tulis deskripsi terlebih dahulu.');
 
     setIsPublishing(true);
     setPublishResult(null);
@@ -401,7 +401,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
         const interval = setInterval(async () => {
           try {
             const statusRes = await fetch(getApiUrl(`/api/thumbnail/publish/status/${publish_id}`));
-            if (!statusRes.ok) { clearInterval(interval); reject(new Error('Status check failed')); return; }
+            if (!statusRes.ok) { clearInterval(interval); reject(new Error('Pengecekan status gagal')); return; }
             const statusData = await statusRes.json();
 
             if (statusData.status === 'done') {
@@ -410,7 +410,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
               resolve();
             } else if (statusData.status === 'failed') {
               clearInterval(interval);
-              reject(new Error(statusData.error || 'Upload failed'));
+              reject(new Error(statusData.error || 'Unggah gagal'));
             }
             // 'uploading' → keep polling
           } catch (e) {
@@ -468,7 +468,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
             </button>
           )}
         </div>
-        <p className="text-sm text-zinc-500 mb-6">Generate viral titles, AI thumbnails, descriptions and publish directly to YouTube</p>
+        <p className="text-sm text-zinc-500 mb-6">Buat judul viral, thumbnail AI, deskripsi, dan publikasikan langsung ke YouTube</p>
 
         <StepIndicator currentStep={step} />
 
@@ -477,7 +477,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
           <div className="mb-6 p-5 bg-amber-500/10 border border-amber-500/30 rounded-xl flex items-start gap-3">
             <AlertCircle size={20} className="text-amber-400 shrink-0 mt-0.5" />
             <div>
-              <p className="text-sm font-semibold text-amber-300">Gemini API Key Required</p>
+              <p className="text-sm font-semibold text-amber-300">API Key Gemini Wajib</p>
               <p className="text-xs text-amber-400/70 mt-1">YouTube Studio requires a Google Gemini API key to function. Please configure it in the <strong>Settings</strong> tab before using this feature. Gemini's free tier includes 1,500 requests per day.</p>
             </div>
           </div>
@@ -499,7 +499,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
               </div>
 
               <DragDropZone
-                label="Upload video file"
+                label="Unggah file video"
                 accept="video/*"
                 onFile={(f) => { setVideoFile(f); setMode('video'); handlePreUpload(f); }}
                 file={videoFile}
@@ -533,7 +533,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
                 ) : (
                   <>
                     <Sparkles size={16} />
-                    Analyze & Get Titles
+                    Analisis & Dapatkan Judul
                   </>
                 )}
               </button>
@@ -560,7 +560,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
                   className="input-field text-sm mb-4"
                   maxLength={70}
                 />
-                <p className="text-xs text-zinc-600 mb-4">{manualTitle.length}/70 characters</p>
+                <p className="text-xs text-zinc-600 mb-4">{manualTitle.length}/70 karakter</p>
               </div>
 
               <button
@@ -569,7 +569,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
                 className="w-full py-3 bg-white/5 hover:bg-white/10 text-white rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-colors border border-white/10 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <ArrowRight size={16} />
-                Use This Title
+                Gunakan Judul Ini
               </button>
             </div>
           </div>
@@ -582,7 +582,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
             <div className="md:col-span-2 flex flex-col gap-4">
               {mode === 'manual' ? (
                 <div className="glass-panel p-6 space-y-4">
-                  <h3 className="text-sm font-semibold text-white">Your Title</h3>
+                  <h3 className="text-sm font-semibold text-white">Judul Anda</h3>
                   <input
                     type="text"
                     value={manualTitle}
@@ -590,7 +590,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
                     className="input-field text-sm"
                     maxLength={70}
                   />
-                  <p className="text-xs text-zinc-600">{manualTitle.length}/70 characters</p>
+                  <p className="text-xs text-zinc-600">{manualTitle.length}/70 karakter</p>
                   <button
                     onClick={handleConfirmTitle}
                     disabled={!manualTitle.trim()}
@@ -604,7 +604,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
                 <div className="glass-panel p-4 flex flex-col h-[500px]">
                   <div className="flex items-center gap-2 mb-3 pb-3 border-b border-white/5">
                     <MessageSquare size={14} className="text-primary" />
-                    <span className="text-xs font-medium text-zinc-400">Title Refinement Chat</span>
+                    <span className="text-xs font-medium text-zinc-400">Chat Penyempurnaan Judul</span>
                   </div>
 
                   {/* Chat messages */}
@@ -650,7 +650,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
                   className="w-full btn-primary py-3 text-sm font-semibold flex items-center justify-center gap-2"
                 >
                   <ArrowRight size={16} />
-                  Use Selected Title
+                  Gunakan Judul Terpilih
                 </button>
               )}
             </div>
@@ -660,7 +660,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
               {selectedTitle && (
                 <div className="p-3 bg-green-500/10 border border-green-500/20 rounded-xl flex items-center gap-2 text-sm">
                   <Check size={14} className="text-green-400 shrink-0" />
-                  <span className="text-green-300 font-medium truncate">Selected: {selectedTitle}</span>
+                  <span className="text-green-300 font-medium truncate">Dipilih: {selectedTitle}</span>
                 </div>
               )}
 
@@ -723,7 +723,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
             {/* Left: Controls */}
             <div className="md:col-span-2 space-y-4">
               <div className="glass-panel p-6 space-y-4">
-                <h3 className="text-sm font-semibold text-white mb-1">Selected Title</h3>
+                <h3 className="text-sm font-semibold text-white mb-1">Judul Terpilih</h3>
                 <div className="p-3 bg-primary/10 border border-primary/20 rounded-lg text-sm text-primary">
                   {selectedTitle || manualTitle}
                 </div>
@@ -739,7 +739,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
               <div className="glass-panel p-6 space-y-4">
                 <h3 className="text-sm font-semibold text-white">Face Image <span className="text-zinc-600 font-normal">(optional)</span></h3>
                 <DragDropZone
-                  label="Upload face / person photo"
+                  label="Unggah foto wajah / orang"
                   accept="image/*"
                   onFile={setFaceImage}
                   file={faceImage}
@@ -751,7 +751,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
               <div className="glass-panel p-6 space-y-4">
                 <h3 className="text-sm font-semibold text-white">Background Image <span className="text-zinc-600 font-normal">(optional)</span></h3>
                 <DragDropZone
-                  label="Upload background image"
+                  label="Unggah gambar latar"
                   accept="image/*"
                   onFile={setBgImage}
                   file={bgImage}
@@ -801,7 +801,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
                 ) : (
                   <>
                     <Sparkles size={16} />
-                    Generate Thumbnails
+                    Buat Thumbnail
                   </>
                 )}
               </button>
@@ -812,7 +812,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
             <div className="md:col-span-3">
               {generatedThumbnails.length > 0 ? (
                 <div className="space-y-4">
-                  <h3 className="text-sm font-semibold text-zinc-400">Generated Thumbnails — click to select for publishing</h3>
+                  <h3 className="text-sm font-semibold text-zinc-400">Thumbnail Hasil Generate — klik untuk pilih publikasi</h3>
                   <div className="grid gap-4">
                     {generatedThumbnails.map((url, i) => (
                       <div
@@ -828,25 +828,25 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
                         />
                         <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-all flex items-center justify-center gap-3 opacity-0 group-hover:opacity-100">
                           <button
-                            onClick={(e) => { e.stopPropagation(); handleDownload(url); }}
+                            onClick={(e) => { e.stopPropagation(); handleUnduh(url); }}
                             className="bg-white text-black px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 hover:bg-zinc-200 transition-colors"
                           >
                             <Download size={14} />
-                            Download
+                            Unduh
                           </button>
                         </div>
                         <div className="p-3 flex items-center justify-between">
                           <span className="text-xs text-zinc-500 flex items-center gap-2">
                             Thumbnail {i + 1}
                             {selectedThumbnail === url && (
-                              <span className="text-primary flex items-center gap-1"><Check size={10} /> Selected</span>
+                              <span className="text-primary flex items-center gap-1"><Check size={10} /> Dipilih</span>
                             )}
                           </span>
                           <button
-                            onClick={(e) => { e.stopPropagation(); handleDownload(url); }}
+                            onClick={(e) => { e.stopPropagation(); handleUnduh(url); }}
                             className="text-xs text-zinc-400 hover:text-white transition-colors flex items-center gap-1"
                           >
-                            <Download size={12} /> Save
+                            <Download size={12} /> Simpan
                           </button>
                         </div>
                       </div>
@@ -879,7 +879,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
                       className="w-full btn-primary py-4 text-sm font-bold flex items-center justify-center gap-2"
                     >
                       <ArrowRight size={16} />
-                      Next: Description
+                      Lanjut: Deskripsi
                     </button>
                   )}
                 </div>
@@ -898,7 +898,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
                   </div>
                   <div className="text-center">
                     <p className="text-sm text-zinc-400">Your thumbnails will appear here</p>
-                    <p className="text-xs text-zinc-600 mt-1">Configure options and click Generate</p>
+                    <p className="text-xs text-zinc-600 mt-1">Atur opsi lalu klik Generate</p>
                   </div>
                 </div>
               )}
@@ -906,7 +906,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
           </div>
         )}
 
-        {/* ===== STEP 3: YouTube Description ===== */}
+        {/* ===== STEP 3: Deskripsi YouTube ===== */}
         {step === 3 && (
           <div className="grid md:grid-cols-5 gap-6">
             {/* Left: Context & Controls */}
@@ -915,10 +915,10 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
                 onClick={() => setStep(2)}
                 className="text-xs text-zinc-500 hover:text-white transition-colors flex items-center gap-1 mb-2"
               >
-                <ArrowLeft size={12} /> Back to Generate
+                <ArrowLeft size={12} /> Kembali ke Generate
               </button>
 
-              {/* Selected Thumbnail Preview */}
+              {/* Thumbnail Terpilih Preview */}
               {selectedThumbnail && (
                 <div className="glass-panel overflow-hidden">
                   <img
@@ -927,31 +927,31 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
                     className="w-full aspect-video object-cover"
                   />
                   <div className="p-3">
-                    <span className="text-xs text-green-400 flex items-center gap-1"><Check size={10} /> Selected Thumbnail</span>
+                    <span className="text-xs text-green-400 flex items-center gap-1"><Check size={10} /> Thumbnail Terpilih</span>
                   </div>
                 </div>
               )}
 
               {/* Title */}
               <div className="glass-panel p-6 space-y-3">
-                <h3 className="text-sm font-semibold text-white">Video Title</h3>
+                <h3 className="text-sm font-semibold text-white">Judul Video</h3>
                 <div className="p-3 bg-primary/10 border border-primary/20 rounded-lg text-sm text-primary">
                   {selectedTitle || manualTitle}
                 </div>
               </div>
 
-              {/* Generate Description Button */}
+              {/* Buat Deskripsi Button */}
               {mode === 'video' && (
                 <div className="glass-panel p-6 space-y-4">
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-semibold text-white flex items-center gap-2">
                       <Sparkles size={14} className="text-yellow-400" />
-                      AI Description
+                      Deskripsi AI
                     </h3>
                     <span className="text-[10px] text-zinc-600">with chapters</span>
                   </div>
                   <p className="text-xs text-zinc-500">
-                    Generate a YouTube description with chapter timestamps from your video transcript.
+                    Buat deskripsi YouTube dengan timestamp chapter dari transkrip video Anda.
                   </p>
                   <button
                     onClick={handleGenerateDescription}
@@ -966,21 +966,21 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
                     ) : (
                       <>
                         <FileText size={14} />
-                        {description ? 'Regenerate Description' : 'Generate Description'}
+                        {description ? 'Buat Ulang Deskripsi' : 'Buat Deskripsi'}
                       </>
                     )}
                   </button>
                 </div>
               )}
 
-              {/* Next: Publish */}
+              {/* Lanjut: Publikasi */}
               {description && (
                 <button
                   onClick={() => setStep(4)}
                   className="w-full btn-primary py-4 text-sm font-bold flex items-center justify-center gap-2"
                 >
                   <ArrowRight size={16} />
-                  Next: Publish
+                  Lanjut: Publikasi
                 </button>
               )}
             </div>
@@ -991,7 +991,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-semibold text-white flex items-center gap-2">
                     <FileText size={14} className="text-red-400" />
-                    YouTube Description
+                    Deskripsi YouTube
                   </h3>
                   <span className="text-[10px] text-zinc-600">{description.length}/5000</span>
                 </div>
@@ -1000,7 +1000,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder={mode === 'video'
-                    ? "Click 'Generate Description' to auto-generate with chapters, or write your own..."
+                    ? "Click 'Buat Deskripsi' to auto-generate with chapters, or write your own..."
                     : "Write your YouTube video description here..."
                   }
                   className="input-field text-sm resize-none flex-1 min-h-[500px] font-mono custom-scrollbar"
@@ -1019,7 +1019,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
           </div>
         )}
 
-        {/* ===== STEP 4: Publish to YouTube ===== */}
+        {/* ===== STEP 4: Publikasikan ke YouTube ===== */}
         {step === 4 && (
           <div className="grid md:grid-cols-5 gap-6">
             {/* Left: Summary & Publish */}
@@ -1028,10 +1028,10 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
                 onClick={() => setStep(3)}
                 className="text-xs text-zinc-500 hover:text-white transition-colors flex items-center gap-1 mb-2"
               >
-                <ArrowLeft size={12} /> Back to Description
+                <ArrowLeft size={12} /> Kembali ke Deskripsi
               </button>
 
-              {/* Selected Thumbnail Preview */}
+              {/* Thumbnail Terpilih Preview */}
               {selectedThumbnail && (
                 <div className="glass-panel overflow-hidden">
                   <img
@@ -1040,14 +1040,14 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
                     className="w-full aspect-video object-cover"
                   />
                   <div className="p-3">
-                    <span className="text-xs text-green-400 flex items-center gap-1"><Check size={10} /> Selected Thumbnail</span>
+                    <span className="text-xs text-green-400 flex items-center gap-1"><Check size={10} /> Thumbnail Terpilih</span>
                   </div>
                 </div>
               )}
 
               {/* Editable Title */}
               <div className="glass-panel p-6 space-y-3">
-                <h3 className="text-sm font-semibold text-white">Video Title</h3>
+                <h3 className="text-sm font-semibold text-white">Judul Video</h3>
                 <input
                   type="text"
                   value={selectedTitle || manualTitle}
@@ -1062,16 +1062,16 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
                 <div className="glass-panel p-6 space-y-3">
                   <div className="flex items-center gap-2 text-amber-400">
                     <AlertCircle size={16} />
-                    <span className="text-sm font-medium">Upload-Post Not Configured</span>
+                    <span className="text-sm font-medium">Upload-Post Belum Dikonfigurasi</span>
                   </div>
                   <p className="text-xs text-zinc-500">
-                    To publish directly to YouTube, configure your Upload-Post API key and connect a profile in Settings.
+                    Untuk publikasi langsung ke YouTube, atur API key Upload-Post dan hubungkan profil di Pengaturan.
                   </p>
                   <button
                     onClick={() => { }}
                     className="text-xs text-primary hover:underline flex items-center gap-1"
                   >
-                    <Settings size={12} /> Go to Settings
+                    <Settings size={12} /> Buka Pengaturan
                   </button>
                 </div>
               ) : (
@@ -1083,12 +1083,12 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
                   {isPublishing ? (
                     <>
                       <Loader2 size={16} className="animate-spin" />
-                      Publishing to YouTube...
+                      Mempublikasikan ke YouTube...
                     </>
                   ) : (
                     <>
                       <Youtube size={16} />
-                      Publish to YouTube
+                      Publikasikan ke YouTube
                     </>
                   )}
                 </button>
@@ -1101,7 +1101,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
                     <div className="flex items-center gap-2 text-green-400">
                       <CheckCircle2 size={16} />
                       <div>
-                        <p className="text-sm font-medium">Published successfully!</p>
+                        <p className="text-sm font-medium">Berhasil dipublikasikan!</p>
                         <p className="text-xs text-zinc-500 mt-1">Your video is being uploaded to YouTube asynchronously.</p>
                       </div>
                     </div>
@@ -1109,7 +1109,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
                     <div className="flex items-center gap-2 text-red-400">
                       <AlertCircle size={16} />
                       <div>
-                        <p className="text-sm font-medium">Publish failed</p>
+                        <p className="text-sm font-medium">Publikasi gagal</p>
                         <p className="text-xs text-zinc-500 mt-1">{publishResult.error}</p>
                       </div>
                     </div>
@@ -1124,7 +1124,7 @@ export default function ThumbnailStudio({ geminiApiKey, uploadPostKey, uploadUse
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-semibold text-white flex items-center gap-2">
                     <FileText size={14} className="text-red-400" />
-                    YouTube Description
+                    Deskripsi YouTube
                   </h3>
                   <button
                     onClick={() => setStep(3)}

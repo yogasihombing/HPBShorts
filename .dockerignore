@@ -2,54 +2,62 @@
 .git
 .gitignore
 
-# Python
-__pycache__
+# Local env/secrets
+.env
+.env.*
+
+# Python caches/venv
+__pycache__/
 *.py[cod]
 *$py.class
 *.so
 .Python
-.venv
+.venv/
 venv/
 ENV/
-.eggs/
-*.egg-info/
 .pytest_cache/
+.mypy_cache/
+*.egg-info/
+.eggs/
 
-# Node
+# Node/build caches
 node_modules/
+dashboard/node_modules/
+dashboard/dist/
+dashboard/playwright-report/
+dashboard/test-results/
 remotion/node_modules/
 render-service/node_modules/
-dashboard/node_modules/
 
-# IDE
+# Large runtime artifacts
+output/
+backups/
+uploads/
+videos/
+screenshots/
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.gif
+!demo-openshorts.mp4
+*.db
+*.sqlite
+*.sqlite3
+*.log
+
+# Local heavy caches/models
+.cache/
+yolov8n.pt
+churchil_queen_vertical.gif
+churchil_queen_vertical_short.gif
+
+# Editor/OS
+.DS_Store
 .idea/
 .vscode/
 *.swp
 *.swo
-
-# Video files (will be mounted via volume)
-*.mp4
-*.avi
-*.mov
-*.mkv
-*.gif
-videos/
-
-# Model files (downloaded at build time)
-*.pt
-
-# Docker
-Dockerfile
-docker-compose.yml
-.dockerignore
-
-# Docs
-README.md
-*.md
-
-
-
-
 
 
 

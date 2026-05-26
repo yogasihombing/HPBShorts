@@ -4,16 +4,17 @@ import KeyInput from './components/KeyInput';
 import MediaInput from './components/MediaInput';
 import ResultCard from './components/ResultCard';
 import ProcessingAnimation from './components/ProcessingAnimation';
-// import Gallery from './components/Gallery';
+import Gallery from './components/Gallery';
 import ThumbnailStudio from './components/ThumbnailStudio';
 import SaaShortsTab from './components/SaaShortsTab';
 import UGCGallery from './components/UGCGallery';
+import AiVideoGeneratorScreen from './components/AiVideoGeneratorScreen';
 import ScheduleWeekModal from './components/ScheduleWeekModal';
 import { getApiUrl } from './config';
 
 // Enhanced "Encryption" using XOR + Base64 with a Salt
 // This is better than plain Base64 but still client-side.
-const SECRET_KEY = import.meta.env.VITE_ENCRYPTION_KEY || "OpenShorts-Static-Salt-Change-Me";
+const SECRET_KEY = import.meta.env.VITE_ENCRYPTION_KEY || "Hits Pemuda Batak-Static-Salt-Change-Me";
 const ENCRYPTION_PREFIX = "ENC:";
 
 const encrypt = (text) => {
@@ -134,7 +135,70 @@ const pollJob = async (jobId) => {
 };
 
 function App() {
+  const parseAdvancedProgress = (logs = []) => {
+    const normalized = Array.isArray(logs) ? logs.map((l) => String(l || '')) : [];
+    const latest = normalized.length ? normalized[normalized.length - 1] : '';
+
+    let downloadPct = null;
+    for (let i = normalized.length - 1; i >= 0; i -= 1) {
+      const m = normalized[i].match(/\[download\]\s+([0-9]+(?:\.[0-9]+)?)%/i);
+      if (m) {
+        downloadPct = Number(m[1]);
+        break;
+      }
+    }
+
+    let transcribePct = null;
+    for (let i = normalized.length - 1; i >= 0; i -= 1) {
+      const m = normalized[i].match(/transcrib(?:e|ing).{0,40}?([0-9]+(?:\.[0-9]+)?)%/i);
+      if (m) {
+        transcribePct = Number(m[1]);
+        break;
+      }
+    }
+
+    let renderCurrent = null;
+    let renderTotal = null;
+    for (let i = normalized.length - 1; i >= 0; i -= 1) {
+      const m = normalized[i].match(/(?:render|clip).{0,20}?([0-9]+)\s*\/\s*([0-9]+)/i);
+      if (m) {
+        renderCurrent = Number(m[1]);
+        renderTotal = Number(m[2]);
+        break;
+      }
+    }
+
+    const taskLabel = (() => {
+      if (/download/i.test(latest)) return 'Mengunduh video sumber';
+      if (/transcrib|whisper/i.test(latest)) return 'Menyalin audio (transkripsi)';
+      if (/analyz|gemini|moment/i.test(latest)) return 'Menganalisis momen viral';
+      if (/render|ffmpeg|clip/i.test(latest)) return 'Merender klip';
+      if (!latest) return 'Menunggu log proses';
+      return latest;
+    })();
+
+    return {
+      latest,
+      taskLabel,
+      downloadPct,
+      transcribePct,
+      renderCurrent,
+      renderTotal,
+    };
+  };
+
+  const [aiProvider, setAiProvider] = useState(() => localStorage.getItem('ai_provider') || 'gemini');
   const [apiKey, setApiKey] = useState(localStorage.getItem('gemini_key') || '');
+  const [openaiKey, setOpenaiKey] = useState(() => {
+    const stored = localStorage.getItem('openaiKey_v1');
+    return stored ? decrypt(stored) : '';
+  });
+  const [openaiKeyDraft, setOpenaiKeyDraft] = useState('');
+  const [qwenKey, setQwenKey] = useState(() => {
+    const stored = localStorage.getItem('qwenKey_v1');
+    return stored ? decrypt(stored) : '';
+  });
+  const [qwenKeyDraft, setQwenKeyDraft] = useState('');
   // Social API State - Load encrypted or plain
   const [uploadPostKey, setUploadPostKey] = useState(() => {
     const stored = localStorage.getItem('uploadPostKey_v3');
@@ -165,6 +229,19 @@ function App() {
   const [logsVisible, setLogsVisible] = useState(true);
   const [processingMedia, setProcessingMedia] = useState(null);
   const [activeTab, setActiveTab] = useState('dashboard'); // dashboard, settings
+  const [jobMeta, setJobMeta] = useState({ progress_pct: 0, stage: 'queued', rendered_clips: 0, total_clips: null, eta_seconds: null, provider: null, provider_model: null });
+  const [advancedProgress, setAdvancedProgress] = useState({
+    latest: '',
+    taskLabel: 'Menunggu log proses',
+    downloadPct: null,
+    transcribePct: null,
+    renderCurrent: null,
+    renderTotal: null,
+  });
+  const [drafts, setDrafts] = useState([]);
+  const [draftsLoading, setDraftsLoading] = useState(false);
+  const [draftsError, setDraftsError] = useState('');
+  const [showDraftsPanel, setShowDraftsPanel] = useState(false);
 
   const [sessionRecovered, setSessionRecovered] = useState(false);
   const [showScheduleWeek, setShowScheduleWeek] = useState(false);
@@ -197,6 +274,9 @@ function App() {
       if (session.jobId && session.status && session.status !== 'idle') {
         setJobId(session.jobId);
         setResults(session.results || null);
+        if (Array.isArray(session.logs)) setLogs(session.logs);
+        if (session.jobMeta) setJobMeta(session.jobMeta);
+        if (session.advancedProgress) setAdvancedProgress(session.advancedProgress);
         if (session.processingMedia) setProcessingMedia(session.processingMedia);
         if (session.activeTab) setActiveTab(session.activeTab);
         // If was processing, resume polling; if complete/error, just show results
@@ -220,21 +300,56 @@ function App() {
         jobId,
         status,
         results,
+        logs,
+        advancedProgress,
         processingMedia: processingMedia?.type === 'url' ? processingMedia : null,
         activeTab,
+        jobMeta,
         timestamp: Date.now()
       };
       localStorage.setItem(SESSION_KEY, JSON.stringify(sessionData));
     } catch (e) {
       // localStorage full or serialization error - ignore
     }
-  }, [jobId, status, results, activeTab]);
+  }, [jobId, status, results, logs, advancedProgress, activeTab, jobMeta]);
 
   useEffect(() => {
     // Encrypt Gemini Key too for consistency if desired, but user asked specifically about Social integration not saving well.
     // For now keeping gemini plain for compatibility unless requested.
     if (apiKey) localStorage.setItem('gemini_key', apiKey);
   }, [apiKey]);
+
+  useEffect(() => {
+    localStorage.setItem('ai_provider', aiProvider);
+  }, [aiProvider]);
+
+  useEffect(() => {
+    setOpenaiKeyDraft(openaiKey || '');
+  }, [openaiKey]);
+
+  useEffect(() => {
+    setQwenKeyDraft(qwenKey || '');
+  }, [qwenKey]);
+
+  const saveOpenaiKey = () => {
+    const value = openaiKeyDraft.trim();
+    setOpenaiKey(value);
+    if (value) {
+      localStorage.setItem('openaiKey_v1', encrypt(value));
+    } else {
+      localStorage.removeItem('openaiKey_v1');
+    }
+  };
+
+  const saveQwenKey = () => {
+    const value = qwenKeyDraft.trim();
+    setQwenKey(value);
+    if (value) {
+      localStorage.setItem('qwenKey_v1', encrypt(value));
+    } else {
+      localStorage.removeItem('qwenKey_v1');
+    }
+  };
 
   useEffect(() => {
     if (uploadPostKey) {
@@ -265,7 +380,7 @@ function App() {
 
   useEffect(() => {
     let interval;
-    if ((status === 'processing' || status === 'completed') && jobId) {
+    if ((status === 'processing' || status === 'complete') && jobId) {
       interval = setInterval(async () => {
         try {
           const data = await pollJob(jobId);
@@ -275,6 +390,15 @@ function App() {
           if (data.result) {
             setResults(data.result);
           }
+          setJobMeta({
+            progress_pct: Number(data.progress_pct || 0),
+            stage: data.stage || 'unknown',
+            rendered_clips: Number(data.rendered_clips || 0),
+            total_clips: data.total_clips ?? null,
+            eta_seconds: data.eta_seconds ?? null,
+            provider: data.provider || null,
+            provider_model: data.provider_model || data.providerModel || null,
+          });
 
           if (data.status === 'completed') {
             setStatus('complete');
@@ -284,12 +408,31 @@ function App() {
             const errorMsg = data.error || (data.logs && data.logs.length > 0 ? data.logs[data.logs.length - 1] : "Process failed");
             setLogs(prev => [...prev, "Error: " + errorMsg]);
             clearInterval(interval);
+          } else if (data.status === 'paused') {
+            setStatus('paused');
+            const incomingLogs = Array.isArray(data.logs) ? data.logs : [];
+            const safeLogs = incomingLogs.length > 0
+              ? incomingLogs
+              : [`Job dijeda pada stage ${data.stage || 'unknown'}.`];
+            setLogs(safeLogs);
+            setAdvancedProgress(parseAdvancedProgress(safeLogs));
+            clearInterval(interval);
           } else {
             // Update logs if available
-            if (data.logs) setLogs(data.logs);
+            const incomingLogs = Array.isArray(data.logs) ? data.logs : [];
+            const fallbackLogs = incomingLogs.length > 0
+              ? incomingLogs
+              : [`Stage: ${data.stage || 'queued'} • Progress: ${Math.round(Number(data.progress_pct || 0))}%`];
+            setLogs(fallbackLogs);
+            setAdvancedProgress(parseAdvancedProgress(fallbackLogs));
           }
         } catch (e) {
           console.error("Polling error", e);
+          setLogs((prev) => {
+            const msg = `Polling status gagal: ${e.message || 'unknown error'}`;
+            if (prev[prev.length - 1] === msg) return prev;
+            return [...prev, msg];
+          });
         }
       }, 2000);
     }
@@ -303,7 +446,7 @@ function App() {
       const res = await fetch(getApiUrl('/api/social/user'), {
         headers: { 'X-Upload-Post-Key': uploadPostKey }
       });
-      if (!res.ok) throw new Error("Failed to fetch");
+      if (!res.ok) throw new Error("Gagal mengambil data");
       const data = await res.json();
       if (data.profiles && data.profiles.length > 0) {
         setUserProfiles(data.profiles);
@@ -312,27 +455,31 @@ function App() {
           setUploadUserId(data.profiles[0].username);
         }
       } else {
-        alert("No profiles found for this API Key.");
+        alert("Tidak ada profil ditemukan untuk API key ini.");
       }
     } catch (e) {
-      alert("Error fetching User Profiles. Please check key.");
+      alert("Gagal mengambil profil pengguna. Silakan cek key.");
       console.error(e);
     }
   };
 
   const handleProcess = async (data) => {
-    if (!apiKey || !uploadPostKey) {
+    const providerKey = aiProvider === 'gemini' ? apiKey : aiProvider === 'openai' ? openaiKey : qwenKey;
+    if (!providerKey) {
       setShowKeyModal(true);
       return;
     }
     setStatus('processing');
-    setLogs(["Starting process..."]);
+    setLogs(["Memulai proses..."]);
     setResults(null);
     setProcessingMedia(data);
 
     try {
       let body;
-      const headers = { 'X-Gemini-Key': apiKey };
+      const headers = { 'X-AI-Provider': aiProvider };
+      if (aiProvider === 'gemini') headers['X-Gemini-Key'] = providerKey;
+      if (aiProvider === 'openai') headers['X-OpenAI-Key'] = providerKey;
+      if (aiProvider === 'qwen') headers['X-Qwen-Key'] = providerKey;
 
       if (data.type === 'url') {
         headers['Content-Type'] = 'application/json';
@@ -346,7 +493,7 @@ function App() {
 
       const res = await fetch(getApiUrl('/api/process'), {
         method: 'POST',
-        headers: data.type === 'url' ? headers : { 'X-Gemini-Key': apiKey },
+        headers: data.type === 'url' ? headers : { ...headers },
         body
       });
 
@@ -366,7 +513,158 @@ function App() {
     setResults(null);
     setLogs([]);
     setProcessingMedia(null);
+    setJobMeta({ progress_pct: 0, stage: 'queued', rendered_clips: 0, total_clips: null, eta_seconds: null, provider: null, provider_model: null });
+    setAdvancedProgress({
+      latest: '',
+      taskLabel: 'Menunggu log proses',
+      downloadPct: null,
+      transcribePct: null,
+      renderCurrent: null,
+      renderTotal: null,
+    });
     localStorage.removeItem(SESSION_KEY);
+  };
+
+  const handlePauseJob = async () => {
+    if (!jobId) return;
+    try {
+      const res = await fetch(getApiUrl(`/api/job/${jobId}/stop`), { method: 'POST' });
+      if (!res.ok) throw new Error(await res.text());
+      const data = await res.json();
+      setStatus('paused');
+      setJobMeta((prev) => ({ ...prev, progress_pct: Number(data.progress_pct || prev.progress_pct), stage: 'paused' }));
+      setLogs((prev) => [...prev, `Job dijeda di stage: ${data.resume_from_stage || 'unknown'}`]);
+    } catch (e) {
+      setLogs((prev) => [...prev, `Gagal pause: ${e.message}`]);
+    }
+  };
+
+  const handleResumeJob = async () => {
+    if (!jobId) return;
+    try {
+      const providerKey = aiProvider === 'gemini' ? apiKey : aiProvider === 'openai' ? openaiKey : qwenKey;
+      const res = await fetch(getApiUrl(`/api/job/${jobId}/resume`), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider: aiProvider,
+          ...(aiProvider === 'gemini' ? { gemini_key: providerKey } : {}),
+          ...(aiProvider === 'openai' ? { openai_key: providerKey } : {}),
+          ...(aiProvider === 'qwen' ? { qwen_key: providerKey } : {}),
+        }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      setStatus('processing');
+      setLogs((prev) => [...prev, 'Job dilanjutkan kembali.']);
+    } catch (e) {
+      setLogs((prev) => [...prev, `Gagal resume: ${e.message}`]);
+    }
+  };
+
+  const handleDeleteJob = async () => {
+    if (!jobId) return;
+    try {
+      const res = await fetch(getApiUrl(`/api/job/${jobId}`), { method: 'DELETE' });
+      if (!res.ok) throw new Error(await res.text());
+      handleReset();
+    } catch (e) {
+      setLogs((prev) => [...prev, `Gagal hapus job: ${e.message}`]);
+    }
+  };
+
+  const fetchDrafts = async () => {
+    setDraftsLoading(true);
+    setDraftsError('');
+    try {
+      const res = await fetch(getApiUrl('/api/drafts?limit=20&offset=0'));
+      if (!res.ok) throw new Error(await res.text());
+      const data = await res.json();
+      setDrafts(Array.isArray(data.drafts) ? data.drafts : []);
+    } catch (e) {
+      setDraftsError(`Gagal memuat draft: ${e.message}`);
+    } finally {
+      setDraftsLoading(false);
+    }
+  };
+
+  const handleOpenDrafts = () => {
+    setShowDraftsPanel(true);
+    fetchDrafts();
+  };
+
+  const loadDraft = async (draftId) => {
+    try {
+      setDraftsError('');
+      const res = await fetch(getApiUrl(`/api/drafts/${draftId}`));
+      if (!res.ok) {
+        let detail = await res.text();
+        try {
+          const parsed = JSON.parse(detail);
+          detail = parsed?.detail || detail;
+        } catch (_) {
+          // Keep raw text when response is not JSON.
+        }
+        throw new Error(String(detail || 'Gagal membuka draft'));
+      }
+
+      const data = await res.json();
+      let finalData = data;
+
+      // Fallback: some legacy states can return partial draft payloads.
+      // Hydrate from status endpoint so UI still opens draft reliably.
+      const hasClips = Array.isArray(data?.result?.clips) && data.result.clips.length > 0;
+      if (!hasClips) {
+        try {
+          const sres = await fetch(getApiUrl(`/api/status/${draftId}`));
+          if (sres.ok) {
+            const sdata = await sres.json();
+            finalData = {
+              ...data,
+              ...sdata,
+              job_id: sdata.job_id || data.job_id || draftId,
+              result: sdata.result || data.result,
+              logs: Array.isArray(sdata.logs) ? sdata.logs : data.logs,
+              status: sdata.status || data.status,
+              stage: sdata.stage || data.stage,
+              progress_pct: sdata.progress_pct ?? data.progress_pct,
+              rendered_clips: sdata.rendered_clips ?? data.rendered_clips,
+              total_clips: sdata.total_clips ?? data.total_clips,
+              eta_seconds: sdata.eta_seconds ?? data.eta_seconds,
+              source_url: sdata.source_url || data.source_url,
+            };
+          }
+        } catch (_) {
+          // Ignore fallback failures; we'll still try to open with draft payload.
+        }
+      }
+
+      setJobId(finalData.job_id || draftId);
+      setResults(finalData.result || null);
+      setLogs(Array.isArray(finalData.logs) ? finalData.logs : []);
+      setJobMeta({
+        progress_pct: Number(finalData.progress_pct || 0),
+        stage: finalData.stage || 'unknown',
+        rendered_clips: Number(finalData.rendered_clips || 0),
+        total_clips: finalData.total_clips ?? null,
+        eta_seconds: finalData.eta_seconds ?? null,
+        provider: finalData.provider || null,
+        provider_model: finalData.provider_model || finalData.providerModel || null,
+      });
+
+      if (finalData?.source_url) {
+        setProcessingMedia({ type: 'url', payload: finalData.source_url });
+      }
+
+      const mappedStatus = finalData.status === 'completed' ? 'complete' : (finalData.status || 'processing');
+      setStatus(mappedStatus);
+      setActiveTab('dashboard');
+
+      if (mappedStatus === 'complete' && (!finalData?.result?.clips || finalData.result.clips.length === 0)) {
+        setDraftsError('Draft berhasil dibuka, tapi klip belum tersedia (sedang diproses atau metadata belum lengkap).');
+      }
+    } catch (e) {
+      setDraftsError(`Gagal membuka draft: ${e.message}`);
+    }
   };
 
   // --- UI Components ---
@@ -375,9 +673,9 @@ function App() {
     <div className="w-20 lg:w-64 bg-surface border-r border-white/5 flex flex-col h-full shrink-0 transition-all duration-300">
       <div className="p-6 flex items-center gap-3">
         <div className="w-8 h-8 bg-white/5 rounded-lg flex items-center justify-center shrink-0 overflow-hidden border border-white/5">
-          <img src="/logo-openshorts.png" alt="Logo" className="w-full h-full object-cover" />
+          <img src="/logo-hpb.png" alt="Logo" className="w-full h-full object-cover" />
         </div>
-        <span className="font-bold text-lg text-white hidden lg:block tracking-tight">OpenShorts</span>
+        <span className="font-bold text-lg text-white hidden lg:block tracking-tight">Hits Pemuda Batak</span>
       </div>
 
       <nav className="flex-1 px-4 py-4 space-y-2">
@@ -386,7 +684,7 @@ function App() {
           className={`w-full flex items-center gap-3 px-3 py-3 rounded-xl transition-colors ${activeTab === 'dashboard' ? 'bg-primary/10 text-primary' : 'text-zinc-400 hover:text-white hover:bg-white/5'}`}
         >
           <LayoutDashboard size={20} />
-          <span className="font-medium hidden lg:block">Clip Generator</span>
+          <span className="font-medium hidden lg:block">Generator Klip</span>
         </button>
 
         <button
@@ -398,11 +696,19 @@ function App() {
         </button>
 
         <button
+          onClick={() => setActiveTab('ai-video')}
+          className={`w-full flex items-center gap-3 px-3 py-3 rounded-xl transition-colors ${activeTab === 'ai-video' ? 'bg-primary/10 text-primary' : 'text-zinc-400 hover:text-white hover:bg-white/5'}`}
+        >
+          <FileVideo size={20} />
+          <span className="font-medium hidden lg:block">AI Video</span>
+        </button>
+
+        <button
           onClick={() => setActiveTab('ai-agent')}
           className={`w-full flex items-center gap-3 px-3 py-3 rounded-xl transition-colors ${activeTab === 'ai-agent' ? 'bg-emerald-500/10 text-emerald-400' : 'text-zinc-400 hover:text-white hover:bg-white/5'}`}
         >
           <Bot size={20} />
-          <span className="font-medium hidden lg:block">AI Agent</span>
+          <span className="font-medium hidden lg:block">Agen AI</span>
         </button>
 
         <button
@@ -410,7 +716,7 @@ function App() {
           className={`w-full flex items-center gap-3 px-3 py-3 rounded-xl transition-colors ${activeTab === 'ugc-gallery' ? 'bg-violet-500/10 text-violet-400' : 'text-zinc-400 hover:text-white hover:bg-white/5'}`}
         >
           <LayoutGrid size={20} />
-          <span className="font-medium hidden lg:block">UGC Gallery</span>
+          <span className="font-medium hidden lg:block">Galeri UGC</span>
         </button>
 
         <button
@@ -421,20 +727,20 @@ function App() {
           <span className="font-medium hidden lg:block">YouTube Studio</span>
         </button>
 
-        {/* <button
+        <button
           onClick={() => setActiveTab('gallery')}
           className={`w-full flex items-center gap-3 px-3 py-3 rounded-xl transition-colors ${activeTab === 'gallery' ? 'bg-primary/10 text-primary' : 'text-zinc-400 hover:text-white hover:bg-white/5'}`}
         >
           <LayoutGrid size={20} />
-          <span className="font-medium hidden lg:block">Gallery</span>
-        </button> */}
+          <span className="font-medium hidden lg:block">Galeri Klip</span>
+        </button>
 
         <button
           onClick={() => setActiveTab('settings')}
           className={`w-full flex items-center gap-3 px-3 py-3 rounded-xl transition-colors ${activeTab === 'settings' ? 'bg-primary/10 text-primary' : 'text-zinc-400 hover:text-white hover:bg-white/5'}`}
         >
           <Settings size={20} />
-          <span className="font-medium hidden lg:block">Settings</span>
+          <span className="font-medium hidden lg:block">Pengaturan</span>
         </button>
       </nav>
 
@@ -449,7 +755,7 @@ function App() {
           </div>
           <div className="hidden lg:block overflow-hidden">
             <p className="text-sm font-bold text-white leading-none mb-0.5">Landing Page</p>
-            <p className="text-[10px] text-zinc-400 group-hover:text-zinc-300 transition-colors truncate">View website</p>
+            <p className="text-[10px] text-zinc-400 group-hover:text-zinc-300 transition-colors truncate">Lihat situs</p>
           </div>
         </a>
         <a
@@ -483,6 +789,15 @@ function App() {
         {/* Top Header */}
         <header className="h-16 border-b border-white/5 bg-background/50 backdrop-blur-md flex items-center justify-between px-6 shrink-0 z-10">
           <div className="flex items-center gap-4">
+            {activeTab === 'dashboard' && (
+              <button
+                onClick={handleOpenDrafts}
+                className="flex items-center gap-2 text-sm text-zinc-400 hover:text-white transition-colors"
+              >
+                <History size={16} />
+                <span className="hidden sm:inline">Draft</span>
+              </button>
+            )}
             {status !== 'idle' && (
               <button
                 onClick={handleReset}
@@ -491,6 +806,23 @@ function App() {
                 <PlusCircle size={16} />
                 <span className="hidden sm:inline">New Project</span>
               </button>
+            )}
+            {jobId && activeTab === 'dashboard' && (
+              <>
+                {status === 'processing' && (
+                  <button onClick={handlePauseJob} className="flex items-center gap-2 text-sm text-amber-400 hover:text-amber-300 transition-colors">
+                    <span className="hidden sm:inline">Pause</span>
+                  </button>
+                )}
+                {status === 'paused' && (
+                  <button onClick={handleResumeJob} className="flex items-center gap-2 text-sm text-green-400 hover:text-green-300 transition-colors">
+                    <span className="hidden sm:inline">Resume</span>
+                  </button>
+                )}
+                <button onClick={handleDeleteJob} className="flex items-center gap-2 text-sm text-red-400 hover:text-red-300 transition-colors">
+                  <span className="hidden sm:inline">Hapus Job</span>
+                </button>
+              </>
             )}
           </div>
 
@@ -503,36 +835,28 @@ function App() {
               />
             )}
 
-            {(!apiKey || !uploadPostKey) && (
+            {!(aiProvider === 'gemini' ? apiKey : aiProvider === 'openai' ? openaiKey : qwenKey) && (
               <button
                 onClick={() => setActiveTab('settings')}
                 className="text-xs text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 px-3 py-1 rounded-full border border-amber-500/30 transition-colors flex items-center gap-1.5"
                 title="Click to configure your API keys"
               >
                 <AlertTriangle size={12} />
-                {!apiKey && !uploadPostKey
-                  ? 'Gemini & Upload-Post keys missing'
-                  : !apiKey
-                    ? 'Gemini API Key Missing'
-                    : 'Upload-Post API Key Missing'}
+                {`API Key ${aiProvider.toUpperCase()} belum diatur`}
               </button>
             )}
           </div>
         </header>
 
         {/* Persistent Missing Keys Banner — visible on every screen */}
-        {(!apiKey || !uploadPostKey) && activeTab !== 'settings' && (
+        {!(aiProvider === 'gemini' ? apiKey : aiProvider === 'openai' ? openaiKey : qwenKey) && activeTab !== 'settings' && (
           <div className="mx-6 mt-3 p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl flex items-center justify-between gap-4 shrink-0 animate-[fadeIn_0.3s_ease-out]">
             <div className="flex items-center gap-3 text-sm text-amber-200">
               <KeyRound size={16} className="shrink-0 text-amber-400" />
               <div>
-                <span className="font-semibold">Required API keys missing.</span>{' '}
+                <span className="font-semibold">API key wajib belum lengkap.</span>{' '}
                 <span className="text-amber-200/80">
-                  {!apiKey && !uploadPostKey
-                    ? 'Set your Gemini and Upload-Post API keys to use OpenShorts.'
-                    : !apiKey
-                      ? 'Set your Gemini API key to use OpenShorts.'
-                      : 'Set your Upload-Post API key to use OpenShorts.'}
+                  {`Atur API key ${aiProvider.toUpperCase()} untuk memakai Hits Pemuda Batak.`}
                 </span>
               </div>
             </div>
@@ -540,7 +864,7 @@ function App() {
               onClick={() => setActiveTab('settings')}
               className="shrink-0 text-xs font-medium px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black transition-colors"
             >
-              Go to Settings
+              Buka Pengaturan
             </button>
           </div>
         )}
@@ -550,8 +874,8 @@ function App() {
           <div className="mx-6 mt-2 p-3 bg-primary/10 border border-primary/20 rounded-xl flex items-center justify-between animate-[fadeIn_0.3s_ease-out] shrink-0">
             <div className="flex items-center gap-2 text-sm text-primary">
               <RotateCcw size={16} />
-              <span className="font-medium">Session recovered</span>
-              <span className="text-zinc-400 text-xs">Your previous work has been restored.</span>
+              <span className="font-medium">Sesi dipulihkan</span>
+              <span className="text-zinc-400 text-xs">Pekerjaan sebelumnya berhasil dikembalikan.</span>
             </div>
             <button onClick={() => setSessionRecovered(false)} className="text-zinc-500 hover:text-white transition-colors">
               <X size={14} />
@@ -566,24 +890,94 @@ function App() {
           {activeTab === 'settings' && (
             <div className="h-full overflow-y-auto p-8 max-w-2xl mx-auto animate-[fadeIn_0.3s_ease-out]">
               <div className="flex items-center justify-between mb-8">
-                <h1 className="text-2xl font-bold">Settings</h1>
+                <h1 className="text-2xl font-bold">Pengaturan</h1>
                 <div className="px-3 py-1 bg-green-500/10 border border-green-500/20 rounded-full text-[10px] text-green-400 font-medium flex items-center gap-2">
-                  <Shield size={12} /> Privacy: keys only live in your browser (sent to backend just to process)
+                  <Shield size={12} /> Privasi: key hanya tersimpan di browser Anda (dikirim ke backend hanya untuk proses)
                 </div>
               </div>
-              <KeyInput onKeySet={setApiKey} savedKey={apiKey} />
-
-              <div className={`glass-panel p-6 mt-8 ${!uploadPostKey ? 'border-amber-500/30 ring-1 ring-amber-500/20' : ''}`}>
+              <div className="glass-panel p-6 mb-8">
                 <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-lg font-semibold">Social Integration</h2>
-                  <span className="text-[10px] bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded text-amber-400 uppercase tracking-wider">Required</span>
+                  <h2 className="text-lg font-semibold">AI Provider (Clip Generator)</h2>
+                  <span className="text-[10px] bg-violet-500/10 border border-violet-500/20 px-2 py-0.5 rounded text-violet-400 uppercase tracking-wider">New</span>
+                </div>
+                <p className="text-xs text-zinc-500 mb-4 leading-relaxed">
+                  Pilih provider AI untuk analisis Clip Generator. Fitur lain tetap memakai konfigurasi masing-masing.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-4">
+                  {[
+                    { id: 'gemini', label: 'Gemini', desc: 'Stabil untuk semua fitur AI saat ini.' },
+                    { id: 'openai', label: 'OpenAI', desc: 'Dipakai untuk analisis Clip Generator.' },
+                    { id: 'qwen', label: 'Qwen', desc: 'Alternatif cepat untuk analisis Clip Generator.' },
+                  ].map((p) => (
+                    <button
+                      key={p.id}
+                      onClick={() => setAiProvider(p.id)}
+                      className={`text-left p-3 rounded-xl border transition-colors ${aiProvider === p.id ? 'bg-primary/10 border-primary/30 text-white' : 'bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10'}`}
+                    >
+                      <div className="font-semibold">{p.label}</div>
+                      <div className="text-xs text-zinc-500 mt-1">{p.desc}</div>
+                    </button>
+                  ))}
+                </div>
+
+                {aiProvider === 'gemini' && <KeyInput onKeySet={setApiKey} savedKey={apiKey} />}
+
+                {aiProvider === 'openai' && (
+                  <div className="space-y-2">
+                    <label className="block text-sm text-zinc-400">API Key OpenAI</label>
+                    <div className="flex gap-2">
+                      <input
+                        type="password"
+                        value={openaiKeyDraft}
+                        onChange={(e) => setOpenaiKeyDraft(e.target.value)}
+                        className="input-field"
+                        placeholder="sk-..."
+                      />
+                      <button
+                        onClick={saveOpenaiKey}
+                        disabled={openaiKeyDraft.trim() === (openaiKey || '').trim()}
+                        className={`px-6 rounded-xl font-medium transition-all flex items-center gap-2 ${openaiKeyDraft.trim() === (openaiKey || '').trim() ? 'bg-green-500/20 text-green-400 cursor-default' : 'bg-primary hover:bg-blue-600 text-white shadow-lg shadow-primary/20'}`}
+                      >
+                        {openaiKeyDraft.trim() === (openaiKey || '').trim() ? <><Check size={18} />Siap</> : 'Simpan Key'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {aiProvider === 'qwen' && (
+                  <div className="space-y-2">
+                    <label className="block text-sm text-zinc-400">API Key Qwen</label>
+                    <div className="flex gap-2">
+                      <input
+                        type="password"
+                        value={qwenKeyDraft}
+                        onChange={(e) => setQwenKeyDraft(e.target.value)}
+                        className="input-field"
+                        placeholder="sk-..."
+                      />
+                      <button
+                        onClick={saveQwenKey}
+                        disabled={qwenKeyDraft.trim() === (qwenKey || '').trim()}
+                        className={`px-6 rounded-xl font-medium transition-all flex items-center gap-2 ${qwenKeyDraft.trim() === (qwenKey || '').trim() ? 'bg-green-500/20 text-green-400 cursor-default' : 'bg-primary hover:bg-blue-600 text-white shadow-lg shadow-primary/20'}`}
+                      >
+                        {qwenKeyDraft.trim() === (qwenKey || '').trim() ? <><Check size={18} />Siap</> : 'Simpan Key'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="glass-panel p-6 mt-8">
+                <div className="flex items-center justify-between mb-4">
+                  <h2 className="text-lg font-semibold">Integrasi Media Sosial</h2>
+                  <span className="text-[10px] bg-white/5 border border-white/10 px-2 py-0.5 rounded text-zinc-400 uppercase tracking-wider">Opsional</span>
                 </div>
                 <p className="text-xs text-zinc-500 mb-6 leading-relaxed">
-                  Required to publish your clips to TikTok, Instagram Reels, and YouTube Shorts via <strong>Upload-Post</strong>.
-                  Includes a <strong>free tier</strong> (no credit card required).
+                  Opsional untuk mempublikasikan klip ke TikTok, Instagram Reels, dan YouTube Shorts via <strong>Upload-Post</strong>.
+                  Termasuk <strong>paket gratis</strong> (tanpa kartu kredit).
                 </p>
                 <div className="space-y-4">
-                  <label className="block text-sm text-zinc-400">Upload-Post API Key</label>
+                  <label className="block text-sm text-zinc-400">API Key Upload-Post</label>
                   <div className="flex gap-2">
                     <input
                       type="password"
@@ -593,28 +987,28 @@ function App() {
                       placeholder="ey..."
                     />
                     <button onClick={fetchUserProfiles} className="btn-primary py-2 px-4 text-sm">
-                      Connect
+                      Hubungkan
                     </button>
                   </div>
                   <p className="text-xs text-zinc-500 leading-relaxed">
-                    Connect your Upload-Post account to enable one-click publishing.
+                    Hubungkan akun Upload-Post untuk publikasi sekali klik.
                     <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <a href="https://app.upload-post.com/login" target="_blank" rel="noopener noreferrer" className="p-2 border border-white/5 rounded-lg hover:bg-white/5 transition-colors flex flex-col gap-1">
                         <span className="text-zinc-400 font-medium">1. Login</span>
-                        <span className="text-[10px] text-zinc-600">Register account</span>
+                        <span className="text-[10px] text-zinc-600">Daftar akun</span>
                       </a>
                       <a href="https://app.upload-post.com/manage-users" target="_blank" rel="noopener noreferrer" className="p-2 border border-white/5 rounded-lg hover:bg-white/5 transition-colors flex flex-col gap-1">
-                        <span className="text-zinc-400 font-medium">2. Profiles</span>
-                        <span className="text-[10px] text-zinc-600">Create & Connect</span>
+                        <span className="text-zinc-400 font-medium">2. Profil</span>
+                        <span className="text-[10px] text-zinc-600">Buat & hubungkan</span>
                       </a>
                       <a href="https://app.upload-post.com/api-keys" target="_blank" rel="noopener noreferrer" className="p-2 border border-white/5 rounded-lg hover:bg-white/5 transition-colors flex flex-col gap-1">
                         <span className="text-zinc-400 font-medium">3. API Key</span>
-                        <span className="text-[10px] text-zinc-600">Generate key</span>
+                        <span className="text-[10px] text-zinc-600">Buat key</span>
                       </a>
                     </div>
                     <br />
                     <span className="text-zinc-600 italic">
-                      Keys are only stored in your browser. They are sent to the backend only to process your request, never stored server-side.
+                      Key hanya disimpan di browser Anda. Key dikirim ke backend hanya untuk memproses permintaan, tidak pernah disimpan di server.
                     </span>
                   </p>
                 </div>
@@ -622,15 +1016,15 @@ function App() {
 
               <div className="glass-panel p-6 mt-8">
                 <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-lg font-semibold">Video Translation</h2>
-                  <span className="text-[10px] bg-white/5 border border-white/5 px-2 py-0.5 rounded text-zinc-500 uppercase tracking-wider">Optional</span>
+                  <h2 className="text-lg font-semibold">Terjemahan Video</h2>
+                  <span className="text-[10px] bg-white/5 border border-white/5 px-2 py-0.5 rounded text-zinc-500 uppercase tracking-wider">Opsional</span>
                 </div>
                 <p className="text-xs text-zinc-500 mb-6 leading-relaxed">
-                  Translate your clips to different languages using <strong>ElevenLabs</strong> AI dubbing.
-                  Automatically translates speech while preserving the original voice characteristics.
+                  Terjemahkan klip ke berbagai bahasa menggunakan sulih suara AI <strong>ElevenLabs</strong>.
+                  Menerjemahkan suara otomatis sambil mempertahankan karakter suara asli.
                 </p>
                 <div className="space-y-4">
-                  <label className="block text-sm text-zinc-400">ElevenLabs API Key</label>
+                  <label className="block text-sm text-zinc-400">API Key ElevenLabs</label>
                   <div className="flex gap-2">
                     <input
                       type="password"
@@ -643,29 +1037,29 @@ function App() {
                       onClick={() => {
                         if (elevenLabsKey) {
                           localStorage.setItem('elevenLabsKey_v1', encrypt(elevenLabsKey));
-                          alert('ElevenLabs API Key saved!');
+                          alert('API Key ElevenLabs tersimpan!');
                         }
                       }}
                       className="btn-primary py-2 px-4 text-sm"
                     >
-                      Save
+                      Simpan
                     </button>
                   </div>
                   <p className="text-xs text-zinc-500 leading-relaxed">
-                    Get your API key from ElevenLabs to enable video translation.
+                    Ambil API key dari ElevenLabs untuk mengaktifkan terjemahan video.
                     <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <a href="https://elevenlabs.io/sign-up" target="_blank" rel="noopener noreferrer" className="p-2 border border-white/5 rounded-lg hover:bg-white/5 transition-colors flex flex-col gap-1">
-                        <span className="text-zinc-400 font-medium">1. Sign Up</span>
-                        <span className="text-[10px] text-zinc-600">Create account</span>
+                        <span className="text-zinc-400 font-medium">1. Daftar</span>
+                        <span className="text-[10px] text-zinc-600">Buat akun</span>
                       </a>
                       <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noopener noreferrer" className="p-2 border border-white/5 rounded-lg hover:bg-white/5 transition-colors flex flex-col gap-1">
                         <span className="text-zinc-400 font-medium">2. API Key</span>
-                        <span className="text-[10px] text-zinc-600">Generate key</span>
+                        <span className="text-[10px] text-zinc-600">Buat key</span>
                       </a>
                     </div>
                     <br />
                     <span className="text-zinc-600 italic">
-                      Keys are only stored in your browser. They are sent to the backend only to process your request, never stored server-side.
+                      Key hanya disimpan di browser Anda. Key dikirim ke backend hanya untuk memproses permintaan, tidak pernah disimpan di server.
                     </span>
                   </p>
                 </div>
@@ -674,14 +1068,14 @@ function App() {
               <div className="glass-panel p-6 mt-8">
                 <div className="flex items-center justify-between mb-4">
                   <h2 className="text-lg font-semibold">AI Shorts (UGC Videos)</h2>
-                  <span className="text-[10px] bg-violet-500/10 border border-violet-500/20 px-2 py-0.5 rounded text-violet-400 uppercase tracking-wider">New</span>
+                  <span className="text-[10px] bg-violet-500/10 border border-violet-500/20 px-2 py-0.5 rounded text-violet-400 uppercase tracking-wider">Baru</span>
                 </div>
                 <p className="text-xs text-zinc-500 mb-6 leading-relaxed">
-                  Generate UGC-style videos with AI actors for any product or business using <strong>fal.ai</strong>.
-                  Just describe your product or paste a URL. Requires fal.ai + ElevenLabs API keys.
+                  Buat video gaya UGC dengan aktor AI untuk produk atau bisnis apa pun menggunakan <strong>fal.ai</strong>.
+                  Cukup jelaskan produk Anda atau tempel URL. Membutuhkan API key fal.ai + ElevenLabs.
                 </p>
                 <div className="space-y-4">
-                  <label className="block text-sm text-zinc-400">fal.ai API Key</label>
+                  <label className="block text-sm text-zinc-400">API Key fal.ai</label>
                   <div className="flex gap-2">
                     <input
                       type="password"
@@ -694,29 +1088,29 @@ function App() {
                       onClick={() => {
                         if (falKey) {
                           localStorage.setItem('falKey_v1', encrypt(falKey));
-                          alert('fal.ai API Key saved!');
+                          alert('API Key fal.ai tersimpan!');
                         }
                       }}
                       className="btn-primary py-2 px-4 text-sm"
                     >
-                      Save
+                      Simpan
                     </button>
                   </div>
                   <p className="text-xs text-zinc-500 leading-relaxed">
-                    Get your API key from fal.ai to enable AI actor video generation.
+                    Ambil API key dari fal.ai untuk mengaktifkan pembuatan video aktor AI.
                     <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <a href="https://fal.ai/dashboard/keys" target="_blank" rel="noopener noreferrer" className="p-2 border border-white/5 rounded-lg hover:bg-white/5 transition-colors flex flex-col gap-1">
-                        <span className="text-zinc-400 font-medium">1. Sign Up</span>
-                        <span className="text-[10px] text-zinc-600">Create fal.ai account</span>
+                        <span className="text-zinc-400 font-medium">1. Daftar</span>
+                        <span className="text-[10px] text-zinc-600">Buat akun fal.ai</span>
                       </a>
                       <a href="https://fal.ai/dashboard/keys" target="_blank" rel="noopener noreferrer" className="p-2 border border-white/5 rounded-lg hover:bg-white/5 transition-colors flex flex-col gap-1">
                         <span className="text-zinc-400 font-medium">2. API Key</span>
-                        <span className="text-[10px] text-zinc-600">Generate key</span>
+                        <span className="text-[10px] text-zinc-600">Buat key</span>
                       </a>
                     </div>
                     <br />
                     <span className="text-zinc-600 italic">
-                      Keys are only stored in your browser. Sent to backend only to process requests.
+                      Key hanya disimpan di browser Anda. Dikirim ke backend hanya untuk memproses permintaan.
                     </span>
                   </p>
                 </div>
@@ -740,10 +1134,10 @@ function App() {
                     <Bot size={12} /> Autonomous Skill
                   </div>
                   <h1 className="text-3xl md:text-4xl font-black bg-gradient-to-b from-white to-white/60 bg-clip-text text-transparent">
-                    Your Personal Clipping Team
+                    Tim Kliping Pribadi Anda
                   </h1>
                   <p className="text-zinc-400 text-base md:text-lg leading-relaxed max-w-2xl">
-                    Drop your videos in a folder and a team of AI clippers picks the viral moments, edits them, and queues them for your approval — like having a 24/7 short-form editing crew on autopilot.
+                    Taruh video di folder, lalu tim kliper AI akan memilih momen viral, mengedit, dan mengantrikan untuk persetujuan Anda — seperti punya tim editor short-form 24/7 di autopilot.
                   </p>
                 </div>
 
@@ -751,9 +1145,9 @@ function App() {
                 <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/10 flex items-start gap-3">
                   <Smartphone size={20} className="text-amber-400 shrink-0 mt-0.5" />
                   <div className="text-sm text-amber-100">
-                    <p className="font-semibold text-amber-300 mb-1">Upload videos already in vertical (9:16) mobile format.</p>
+                    <p className="font-semibold text-amber-300 mb-1">Unggah video yang sudah vertikal (9:16) format mobile.</p>
                     <p className="text-amber-100/80 leading-relaxed">
-                      The agent does not reframe horizontal footage. Make sure every source video is shot or pre-cropped to mobile/portrait format before dropping it into the input folder.
+                      Agen tidak melakukan reframing video horizontal. Pastikan semua video sumber direkam atau dipotong ke format mobile/portrait sebelum dimasukkan ke folder input.
                     </p>
                   </div>
                 </div>
@@ -764,9 +1158,9 @@ function App() {
                     <div className="w-10 h-10 rounded-lg bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
                       <Upload size={18} />
                     </div>
-                    <h3 className="font-semibold text-white">1. Drop your videos</h3>
+                    <h3 className="font-semibold text-white">1. Taruh video Anda</h3>
                     <p className="text-xs text-zinc-400 leading-relaxed">
-                      Put your long-form vertical footage in the watched folder. The skill picks one video per run.
+                      Letakkan footage vertikal long-form di folder yang dipantau. Skill akan mengambil satu video per proses.
                     </p>
                   </div>
 
@@ -774,9 +1168,9 @@ function App() {
                     <div className="w-10 h-10 rounded-lg bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
                       <Users size={18} />
                     </div>
-                    <h3 className="font-semibold text-white">2. AI clippers work</h3>
+                    <h3 className="font-semibold text-white">2. Kliper AI bekerja</h3>
                     <p className="text-xs text-zinc-400 leading-relaxed">
-                      Whisper transcribes, Gemini 3 Flash spots viral beats, FFmpeg cuts each clip and adds a hook overlay.
+                      Whisper mentranskrip, Gemini 3 Flash mendeteksi momen viral, FFmpeg memotong tiap klip dan menambahkan overlay hook.
                     </p>
                   </div>
 
@@ -784,9 +1178,9 @@ function App() {
                     <div className="w-10 h-10 rounded-lg bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
                       <CheckCircle2 size={18} />
                     </div>
-                    <h3 className="font-semibold text-white">3. You validate, it ships</h3>
+                    <h3 className="font-semibold text-white">3. Anda validasi, lalu terbit</h3>
                     <p className="text-xs text-zinc-400 leading-relaxed">
-                      Approve the candidates you like and the skill auto-publishes them to TikTok, Reels and YouTube Shorts via Upload-Post.
+                      Setujui kandidat yang Anda suka, lalu skill otomatis mempublikasikannya ke TikTok, Reels, dan YouTube Shorts via Upload-Post.
                     </p>
                   </div>
                 </div>
@@ -797,7 +1191,7 @@ function App() {
                     <div>
                       <h2 className="text-xl font-bold text-white mb-1">skill-autoshorts</h2>
                       <p className="text-sm text-zinc-400">
-                        The Claude Code skill that powers this workflow. Install it once and trigger it whenever you want a fresh batch of clips.
+                        Skill Claude Code yang menjalankan alur ini. Pasang sekali dan jalankan kapan pun saat ingin batch klip baru.
                       </p>
                     </div>
                     <a
@@ -806,7 +1200,7 @@ function App() {
                       rel="noopener noreferrer"
                       className="btn-primary py-2 px-4 text-sm flex items-center gap-2 shrink-0"
                     >
-                      View on GitHub <ExternalLink size={14} />
+                      Lihat di GitHub <ExternalLink size={14} />
                     </a>
                   </div>
 
@@ -815,7 +1209,7 @@ function App() {
                     <button
                       onClick={() => navigator.clipboard.writeText('git clone https://github.com/mutonby/skill-autoshorts')}
                       className="text-zinc-500 hover:text-white transition-colors shrink-0"
-                      title="Copy"
+                      title="Salin"
                     >
                       <Copy size={14} />
                     </button>
@@ -824,19 +1218,19 @@ function App() {
                   <div className="grid sm:grid-cols-2 gap-3 text-sm">
                     <div className="flex items-start gap-2 text-zinc-300">
                       <Check size={16} className="text-emerald-400 shrink-0 mt-0.5" />
-                      <span>Daily batch — picks one long video per run</span>
+                      <span>Batch harian — mengambil satu video panjang per proses</span>
                     </div>
                     <div className="flex items-start gap-2 text-zinc-300">
                       <Check size={16} className="text-emerald-400 shrink-0 mt-0.5" />
-                      <span>Whisper transcription with word-level timing</span>
+                      <span>Transkripsi Whisper dengan timing per kata</span>
                     </div>
                     <div className="flex items-start gap-2 text-zinc-300">
                       <Check size={16} className="text-emerald-400 shrink-0 mt-0.5" />
-                      <span>Gemini 3 Flash multimodal moment detection</span>
+                      <span>Deteksi momen multimodal Gemini 3 Flash</span>
                     </div>
                     <div className="flex items-start gap-2 text-zinc-300">
                       <Check size={16} className="text-emerald-400 shrink-0 mt-0.5" />
-                      <span>Auto-publish to TikTok, Reels & YouTube Shorts</span>
+                      <span>Publikasi otomatis ke TikTok, Reels & YouTube Shorts</span>
                     </div>
                   </div>
                 </div>
@@ -850,26 +1244,65 @@ function App() {
             <UGCGallery />
           )}
 
+          {/* View: AI Video */}
+          {activeTab === 'ai-video' && (
+            <AiVideoGeneratorScreen />
+          )}
+
           {/* View: Thumbnails */}
           {activeTab === 'thumbnails' && (
             <ThumbnailStudio geminiApiKey={apiKey} uploadPostKey={uploadPostKey} uploadUserId={uploadUserId} />
           )}
 
           {/* View: Gallery */}
-          {/* {activeTab === 'gallery' && (
+          {activeTab === 'gallery' && (
             <Gallery />
-          )} */}
+          )}
 
           {/* View: Dashboard (Idle) */}
           {activeTab === 'dashboard' && status === 'idle' && (
             <div className="h-full flex flex-col items-center justify-center p-6 animate-[fadeIn_0.3s_ease-out]">
               <div className="max-w-xl w-full text-center space-y-8">
+                {showDraftsPanel && (
+                  <div className="glass-panel p-4 text-left space-y-2">
+                    <div className="flex items-center justify-between">
+                      <p className="text-sm font-semibold text-white flex items-center gap-2">
+                        <History size={15} /> Draft Terakhir
+                      </p>
+                      <button
+                        onClick={fetchDrafts}
+                        className="text-xs text-zinc-400 hover:text-white"
+                      >
+                        Refresh
+                      </button>
+                    </div>
+                    {draftsLoading && <p className="text-xs text-zinc-500">Memuat draft...</p>}
+                    {draftsError && <p className="text-xs text-red-400">{draftsError}</p>}
+                    {!draftsLoading && !draftsError && drafts.length === 0 && (
+                      <p className="text-xs text-zinc-500">Belum ada draft.</p>
+                    )}
+                    {!draftsLoading && drafts.length > 0 && (
+                      <div className="space-y-1 max-h-44 overflow-y-auto custom-scrollbar">
+                        {drafts.slice(0, 8).map((d) => (
+                          <button
+                            key={d.job_id}
+                            onClick={() => loadDraft(d.job_id)}
+                            className="w-full text-left px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 transition-colors"
+                          >
+                            <p className="text-sm text-zinc-200 truncate">{d.title || `Draft ${String(d.job_id || '').slice(0, 8)}`}</p>
+                            <p className="text-[11px] text-zinc-500">{d.clip_count || 0} klip • {d.status || '-'}</p>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div className="space-y-4">
                   <h1 className="text-4xl md:text-5xl font-black bg-gradient-to-b from-white to-white/60 bg-clip-text text-transparent">
-                    Create Viral Shorts
+                    Buat Shorts Viral
                   </h1>
                   <p className="text-zinc-400 text-lg">
-                    Drop your long-form video below to instantly generate viral clips with AI.
+                    Taruh video long-form Anda di bawah untuk langsung membuat klip viral dengan AI.
                   </p>
                 </div>
 
@@ -885,7 +1318,7 @@ function App() {
           )}
 
           {/* View: Processing / Results (Split View) */}
-          {activeTab === 'dashboard' && (status === 'processing' || status === 'complete' || status === 'error') && (
+          {activeTab === 'dashboard' && (status === 'processing' || status === 'paused' || status === 'complete' || status === 'error') && (
             <div className="h-full flex flex-col md:flex-row animate-[fadeIn_0.3s_ease-out]">
 
               {/* Left Panel: Preview & Status */}
@@ -893,24 +1326,56 @@ function App() {
                 <div className="mb-6 flex items-center justify-between">
                   <h2 className="text-lg font-semibold flex items-center gap-2">
                     <Activity className={`text-primary ${status === 'processing' ? 'animate-pulse' : ''}`} size={20} />
-                    Live Analysis
+                    Analisis Langsung
                   </h2>
                   <span className={`text-xs px-2 py-1 rounded-full border ${status === 'processing' ? 'bg-primary/10 border-primary/20 text-primary' :
+                    status === 'paused' ? 'bg-amber-500/10 border-amber-500/20 text-amber-400' :
                     status === 'complete' ? 'bg-green-500/10 border-green-500/20 text-green-400' :
                       'bg-red-500/10 border-red-500/20 text-red-400'
                     }`}>
                     {status.toUpperCase()}
                   </span>
                 </div>
+                {(status === 'processing' || status === 'paused') && (
+                  <div className="mb-4 rounded-xl border border-white/10 bg-white/5 p-3 text-xs text-zinc-300 space-y-1">
+                    <p>Progress: <b className="text-white">{Math.round(Number(jobMeta.progress_pct || 0))}%</b></p>
+                    <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden mt-1 mb-2">
+                      <div
+                        className="h-full bg-primary transition-all duration-500"
+                        style={{ width: `${Math.max(0, Math.min(100, Number(jobMeta.progress_pct || 0)))}%` }}
+                      />
+                    </div>
+                    <p>Stage: <b className="text-white">{jobMeta.stage || '-'}</b></p>
+                    <p>Klip render: <b className="text-white">{jobMeta.rendered_clips || 0}/{jobMeta.total_clips ?? '-'}</b></p>
+                    <p>Tugas aktif: <b className="text-white">{advancedProgress.taskLabel}</b></p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2">
+                      <div className="rounded-lg border border-white/10 bg-black/20 px-2 py-1">
+                        <p className="text-[10px] text-zinc-500 uppercase">Download</p>
+                        <p className="text-xs text-white font-semibold">{advancedProgress.downloadPct == null ? '-' : `${Math.round(advancedProgress.downloadPct)}%`}</p>
+                      </div>
+                      <div className="rounded-lg border border-white/10 bg-black/20 px-2 py-1">
+                        <p className="text-[10px] text-zinc-500 uppercase">Transkrip</p>
+                        <p className="text-xs text-white font-semibold">{advancedProgress.transcribePct == null ? '-' : `${Math.round(advancedProgress.transcribePct)}%`}</p>
+                      </div>
+                      <div className="rounded-lg border border-white/10 bg-black/20 px-2 py-1">
+                        <p className="text-[10px] text-zinc-500 uppercase">Render</p>
+                        <p className="text-xs text-white font-semibold">{advancedProgress.renderCurrent == null || advancedProgress.renderTotal == null ? '-' : `${advancedProgress.renderCurrent}/${advancedProgress.renderTotal}`}</p>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* Video Preview */}
                 {processingMedia && (
                   <ProcessingAnimation
                     media={processingMedia}
                     isComplete={status === 'complete'}
+                    isJobPaused={status === 'paused'}
                     syncedTime={syncedTime}
                     isSyncedPlaying={isSyncedPlaying}
                     syncTrigger={syncTrigger}
+                    aiProvider={jobMeta.provider || aiProvider}
+                    aiModel={jobMeta.provider_model || null}
                   />
                 )}
 
@@ -918,7 +1383,7 @@ function App() {
                 <div className={`bg-[#0c0c0e] rounded-xl border border-white/10 overflow-hidden flex flex-col transition-all duration-500 ${status === 'complete' ? 'h-32 min-h-0 opacity-50 hover:opacity-100' : 'flex-1 min-h-[200px]'}`}>
                   <div className="px-4 py-2 border-b border-white/5 flex items-center justify-between bg-white/5 shrink-0">
                     <span className="text-xs font-mono text-zinc-400 flex items-center gap-2">
-                      <Terminal size={12} /> System Logs
+                      <Terminal size={12} /> Log Sistem
                     </span>
                     <button onClick={() => setLogsVisible(!logsVisible)} className="text-zinc-500 hover:text-white transition-colors">
                       {logsVisible ? <ChevronDown size={14} /> : <ChevronDown size={14} className="rotate-180" />}
@@ -944,7 +1409,7 @@ function App() {
               <div className={`${status === 'complete' ? 'w-full md:w-[70%] lg:w-[75%]' : 'w-full md:w-[45%] lg:w-[40%]'} h-full flex flex-col bg-background p-6 transition-all duration-700 ease-in-out`}>
                 <h2 className="text-lg font-semibold mb-6 flex items-center gap-2 shrink-0">
                   <Sparkles className="text-yellow-400" size={20} />
-                  Generated Shorts
+                  Shorts Hasil Generate
                   {results?.clips?.length > 0 && (
                     <span className="text-xs bg-white/10 text-white px-2 py-0.5 rounded-full ml-auto">
                       {results.clips.length} Clips
@@ -961,7 +1426,7 @@ function App() {
                       className="ml-auto flex items-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-purple-500/20 to-indigo-500/20 hover:from-purple-500/30 hover:to-indigo-500/30 border border-purple-500/30 text-purple-300 hover:text-purple-200 rounded-full text-xs font-bold transition-all"
                     >
                       <Calendar size={14} />
-                      Programar Semana
+                      Jadwalkan Mingguan
                     </button>
                   )}
                 </h2>
@@ -988,11 +1453,11 @@ function App() {
                     status === 'processing' ? (
                       <div className="h-full flex flex-col items-center justify-center text-zinc-500 space-y-4 opacity-50">
                         <div className="w-12 h-12 rounded-full border-2 border-zinc-800 border-t-primary animate-spin" />
-                        <p className="text-sm">Waiting for clips...</p>
+                        <p className="text-sm">Menunggu klip...</p>
                       </div>
                     ) : status === 'error' ? (
                       <div className="h-full flex flex-col items-center justify-center text-red-400 space-y-2">
-                        <p>Generation failed.</p>
+                        <p>Generate gagal.</p>
                       </div>
                     ) : null
                   )}
@@ -1011,68 +1476,45 @@ function App() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={() => setShowKeyModal(false)}>
           <div className="bg-[#18181b] border border-white/10 rounded-2xl p-6 max-w-md w-full mx-4 space-y-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <h2 className="text-lg font-bold text-white">
-              {!apiKey && !uploadPostKey
-                ? 'Required API Keys Missing'
-                : !apiKey
-                  ? 'Gemini API Key Required'
-                  : 'Upload-Post API Key Required'}
+              {`API Key ${aiProvider.toUpperCase()} Wajib`}
             </h2>
             <p className="text-sm text-zinc-400">
-              OpenShorts needs both a <strong className="text-zinc-200">Gemini</strong> API key and an <strong className="text-zinc-200">Upload-Post</strong> API key. Both have free tiers.
+              Hits Pemuda Batak membutuhkan API key provider terpilih (<strong className="text-zinc-200">{aiProvider.toUpperCase()}</strong>).
             </p>
 
             {/* Gemini block */}
-            <div className={`rounded-lg p-4 space-y-2 border ${!apiKey ? 'bg-blue-500/5 border-blue-500/30' : 'bg-white/5 border-white/10 opacity-70'}`}>
+            <div className={`rounded-lg p-4 space-y-2 border ${!(aiProvider === 'gemini' ? apiKey : aiProvider === 'openai' ? openaiKey : qwenKey) ? 'bg-blue-500/5 border-blue-500/30' : 'bg-white/5 border-white/10 opacity-70'}`}>
               <p className="text-xs font-semibold text-zinc-200 flex items-center gap-2">
-                {apiKey ? <Check size={12} className="text-green-400" /> : <AlertTriangle size={12} className="text-amber-400" />}
-                Gemini API Key {apiKey && <span className="text-green-400">— set</span>}
+                {(aiProvider === 'gemini' ? apiKey : aiProvider === 'openai' ? openaiKey : qwenKey) ? <Check size={12} className="text-green-400" /> : <AlertTriangle size={12} className="text-amber-400" />}
+                API Key {aiProvider.toUpperCase()} {(aiProvider === 'gemini' ? apiKey : aiProvider === 'openai' ? openaiKey : qwenKey) && <span className="text-green-400">— sudah diatur</span>}
               </p>
-              {!apiKey && (
+              {!(aiProvider === 'gemini' ? apiKey : aiProvider === 'openai' ? openaiKey : qwenKey) && (
                 <>
-                  <ol className="text-xs text-zinc-400 space-y-1 list-decimal list-inside">
-                    <li>Go to <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer" className="text-blue-400 underline">aistudio.google.com/app/apikey</a></li>
-                    <li>Sign in with your Google account</li>
-                    <li>Click "Create API Key"</li>
-                    <li>Copy the key and paste it below</li>
-                  </ol>
+                  {aiProvider === 'gemini' && (
+                    <ol className="text-xs text-zinc-400 space-y-1 list-decimal list-inside">
+                      <li>Buka <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer" className="text-blue-400 underline">aistudio.google.com/app/apikey</a></li>
+                      <li>Masuk dengan akun Google Anda</li>
+                      <li>Klik "Create API Key"</li>
+                      <li>Salin key lalu tempel di bawah</li>
+                    </ol>
+                  )}
                   <input
                     type="text"
-                    placeholder="Paste your Gemini API key here..."
+                    placeholder={`Tempel API key ${aiProvider.toUpperCase()} Anda di sini...`}
                     className="w-full bg-black/50 border border-white/20 rounded-lg px-4 py-2.5 text-sm text-white placeholder-zinc-600 focus:outline-none focus:border-blue-500"
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' && e.target.value.trim()) {
-                        setApiKey(e.target.value.trim());
-                      }
-                    }}
-                  />
-                </>
-              )}
-            </div>
-
-            {/* Upload-Post block */}
-            <div className={`rounded-lg p-4 space-y-2 border ${!uploadPostKey ? 'bg-violet-500/5 border-violet-500/30' : 'bg-white/5 border-white/10 opacity-70'}`}>
-              <p className="text-xs font-semibold text-zinc-200 flex items-center gap-2">
-                {uploadPostKey ? <Check size={12} className="text-green-400" /> : <AlertTriangle size={12} className="text-amber-400" />}
-                Upload-Post API Key {uploadPostKey && <span className="text-green-400">— set</span>}
-              </p>
-              {!uploadPostKey && (
-                <>
-                  <p className="text-xs text-zinc-400">
-                    Required to publish your clips to TikTok, Instagram Reels, and YouTube Shorts. Free tier available, no credit card needed.
-                  </p>
-                  <ol className="text-xs text-zinc-400 space-y-1 list-decimal list-inside">
-                    <li>Register at <a href="https://app.upload-post.com/login" target="_blank" rel="noopener noreferrer" className="text-violet-400 underline">app.upload-post.com</a></li>
-                    <li>Connect your TikTok, Instagram, or YouTube accounts</li>
-                    <li>Go to <a href="https://app.upload-post.com/api-keys" target="_blank" rel="noopener noreferrer" className="text-violet-400 underline">API Keys</a> and generate one</li>
-                    <li>Paste it below</li>
-                  </ol>
-                  <input
-                    type="text"
-                    placeholder="Paste your Upload-Post API key here..."
-                    className="w-full bg-black/50 border border-white/20 rounded-lg px-4 py-2.5 text-sm text-white placeholder-zinc-600 focus:outline-none focus:border-violet-500"
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && e.target.value.trim()) {
-                        setUploadPostKey(e.target.value.trim());
+                        if (e.key === 'Enter' && e.target.value.trim()) {
+                          if (aiProvider === 'gemini') setApiKey(e.target.value.trim());
+                        if (aiProvider === 'openai') {
+                          setOpenaiKeyDraft(e.target.value.trim());
+                          setOpenaiKey(e.target.value.trim());
+                          localStorage.setItem('openaiKey_v1', encrypt(e.target.value.trim()));
+                        }
+                        if (aiProvider === 'qwen') {
+                          setQwenKeyDraft(e.target.value.trim());
+                          setQwenKey(e.target.value.trim());
+                          localStorage.setItem('qwenKey_v1', encrypt(e.target.value.trim()));
+                        }
                       }
                     }}
                   />
@@ -1085,13 +1527,13 @@ function App() {
                 onClick={() => setShowKeyModal(false)}
                 className="flex-1 text-sm text-zinc-400 py-2 rounded-lg border border-white/10 hover:bg-white/5 transition-colors"
               >
-                Cancel
+                Batal
               </button>
               <button
                 onClick={() => { setShowKeyModal(false); setActiveTab('settings'); }}
                 className="flex-1 text-sm text-white py-2 rounded-lg bg-blue-600 hover:bg-blue-500 transition-colors font-medium"
               >
-                Go to Settings
+                Buka Pengaturan
               </button>
             </div>
           </div>

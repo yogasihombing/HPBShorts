@@ -29,7 +29,7 @@ const StepCard = ({ number, title, description }) => (
   </div>
 );
 
-const ComparisonRow = ({ feature, openshorts, opusclip, kapwing }) => (
+const PerbandinganRow = ({ feature, openshorts, opusclip, kapwing }) => (
   <tr className="border-b border-white/5">
     <td className="py-3 px-4 text-sm text-zinc-300">{feature}</td>
     <td className="py-3 px-4 text-center">{openshorts}</td>
@@ -61,131 +61,131 @@ export default function Landing({ onLaunchApp }) {
   const features = [
     {
       icon: Sparkles,
-      title: "AI Viral Moment Detection",
-      description: "Google Gemini 3.0 Flash analyzes your video transcript and scene boundaries to detect the 3-15 most engaging moments. Each clip is scored for viral potential based on emotional impact, hook strength, and shareability — similar to how TikTok's algorithm ranks content for the For You page."
+      title: "Deteksi Momen Viral dengan AI",
+      description: "Google Gemini 3.0 Flash menganalisis transkrip video dan batas adegan untuk mendeteksi 3-15 momen paling menarik. Setiap klip diberi skor potensi viral berdasarkan dampak emosi, kekuatan hook, dan peluang dibagikan."
     },
     {
       icon: Scissors,
-      title: "Smart 9:16 Vertical Cropping",
-      description: "Dual-mode AI reframing: TRACK mode follows subjects with MediaPipe face detection + YOLOv8 fallback. GENERAL mode creates blurred backgrounds for group shots and landscapes."
+      title: "Smart Cropping Vertikal 9:16",
+      description: "Reframing AI dua mode: mode TRACK mengikuti subjek dengan deteksi wajah MediaPipe + fallback YOLOv8. Mode GENERAL membuat latar blur untuk shot grup dan lanskap."
     },
     {
       icon: Subtitles,
-      title: "Automatic Subtitle Generation",
-      description: "Powered by faster-whisper with word-level timestamps. According to Verizon Media research, 80% of viewers are more likely to watch a video to completion when captions are available. Subtitles are auto-generated, styled, and burned into your clips."
+      title: "Buat Subtitle Otomatis",
+      description: "Didukung faster-whisper dengan timestamp per kata. Subtitle dibuat otomatis, diberi gaya, dan langsung ditanam ke klip Anda."
     },
     {
       icon: Languages,
-      title: "AI Voice Dubbing in 30+ Languages",
-      description: "ElevenLabs AI integration translates and dubs your video audio while preserving the original speaker's voice characteristics. According to CSA Research, 76% of consumers prefer content in their native language — dubbing unlocks global audiences."
+      title: "AI Voice Dubbing 30+ Bahasa",
+      description: "Integrasi AI ElevenLabs menerjemahkan dan menyulih audio video sambil menjaga karakter suara pembicara asli."
     },
     {
       icon: Type,
-      title: "Hook Text Overlays",
-      description: "Add attention-grabbing text overlays with styled fonts. AI-generated hook titles capture viewers in the first 3 seconds — critical for TikTok and Reels engagement."
+      title: "Overlay Teks Hook",
+      description: "Tambahkan overlay teks menarik dengan font bergaya. Judul hook dari AI membantu menangkap perhatian di 3 detik pertama."
     },
     {
       icon: Zap,
       title: "AI Video Effects",
-      description: "Google Gemini generates dynamic FFmpeg filters for professional video effects — color grading, transitions, and visual enhancements applied automatically."
+      description: "Google Gemini menghasilkan filter FFmpeg dinamis untuk efek video profesional seperti color grading, transisi, dan peningkatan visual otomatis."
     },
     {
       icon: Upload,
-      title: "Local Video Upload",
-      description: "Upload your long-form videos — podcasts, webinars, livestreams, vlogs — at full original resolution and audio quality. Process content you own or have rights to."
+      title: "Unggah Video Lokal",
+      description: "Unggah video long-form Anda—podcast, webinar, livestream, vlog—dengan resolusi dan kualitas audio asli. Proses hanya konten yang Anda miliki haknya."
     },
     {
       icon: Shield,
-      title: "100% Self-Hosted & Private",
-      description: "Deploy with Docker on your own machine. Your videos never leave your infrastructure. API keys are encrypted client-side and never stored on the server."
+      title: "100% Self-Hosted & Privat",
+      description: "Deploy dengan Docker di mesin Anda sendiri. Video tidak keluar dari infrastruktur Anda. API key dienkripsi di sisi klien dan tidak disimpan di server."
     },
     {
       icon: Monitor,
-      title: "Free AI YouTube Studio",
-      description: "Free AI YouTube thumbnail generator, AI title suggestions (10 viral options with refinement chat), and auto-generated descriptions with chapter timestamps — all free. Upload a face photo for personalized thumbnails. Publish directly to YouTube from one workflow."
+      title: "YouTube Studio AI Gratis",
+      description: "Generator thumbnail YouTube AI gratis, saran judul AI (10 opsi viral dengan chat refinement), dan deskripsi otomatis dengan timestamp chapter. Unggah foto wajah untuk thumbnail personal dan publikasikan langsung ke YouTube."
     },
     {
       icon: Globe,
-      title: "Direct Social Publishing",
-      description: "Post directly to TikTok, Instagram Reels, and YouTube Shorts from the dashboard. Async uploads with progress tracking and S3 cloud backup."
+      title: "Publikasi Langsung ke Media Sosial",
+      description: "Posting langsung ke TikTok, Instagram Reels, dan YouTube Shorts dari dashboard. Unggah async dengan pelacakan progres dan backup cloud S3."
     },
     {
       icon: Sparkles,
-      title: "AI UGC Video Generator",
-      description: "Generate marketing videos with AI actors for any product or business. Paste a URL or describe your product — AI writes the script, generates a realistic avatar with lip-sync, adds b-roll, subtitles, and hook overlays. From $0.65/video."
+      title: "Generator Video AI UGC",
+      description: "Buat video pemasaran dengan aktor AI untuk produk atau bisnis apa pun. Tempel URL atau jelaskan produk Anda—AI menulis skrip, membuat avatar realistis dengan lip-sync, menambah b-roll, subtitle, dan overlay hook. Mulai $0.65/video."
     },
     {
       icon: FileVideo,
-      title: "AI Actors & Lip-Sync",
-      description: "Choose from a gallery of AI-generated actors or upload your own photo. The pipeline generates a talking head video with natural movement and lip-synced voiceover in English or Spanish. Two modes: Low Cost ($0.65) and Premium ($2.00)."
+      title: "Aktor AI & Lip-Sync",
+      description: "Pilih dari galeri aktor AI atau unggah foto sendiri. Pipeline akan membuat video talking head dengan gerak natural dan voice-over lip-sync dalam Bahasa Inggris atau Spanyol. Dua mode: Low Cost ($0.65) dan Premium ($2.00)."
     }
   ];
 
   const steps = [
-    { title: "Upload a Long-Form Video", description: "Drop any video file you own — podcasts, webinars, livestreams, interviews. OpenShorts supports all common formats and resolutions." },
-    { title: "AI Detects the Best Viral Moments", description: "Google Gemini 3.0 Flash transcribes, analyzes scene boundaries, and identifies 3-15 high-potential clips of 15-60 seconds each." },
-    { title: "Smart Cropping to Vertical 9:16", description: "AI reframes each clip to vertical format with face tracking. Subjects stay centered with stabilized camera movement — no manual positioning." },
-    { title: "Add Subtitles, Hooks & Effects", description: "Auto-generate styled subtitles, add hook text overlays, and apply AI video effects. Optionally dub into 30+ languages." },
-    { title: "Download or Post to Social Media", description: "Export your viral-ready clips or post directly to TikTok, Instagram Reels, and YouTube Shorts from the dashboard." }
+    { title: "Unggah Video Long-Form", description: "Taruh file video yang Anda miliki—podcast, webinar, livestream, wawancara. Hits Pemuda Batak mendukung format dan resolusi umum." },
+    { title: "AI Mendeteksi Momen Viral Terbaik", description: "Google Gemini 3.0 Flash mentranskrip, menganalisis batas adegan, dan mengidentifikasi 3-15 klip berpotensi tinggi berdurasi 15-60 detik." },
+    { title: "Smart Cropping ke Vertikal 9:16", description: "AI melakukan reframing tiap klip ke format vertikal dengan face tracking. Subjek tetap di tengah dengan gerak kamera stabil tanpa atur manual." },
+    { title: "Tambahkan Subtitle, Hook & Efek", description: "Buat subtitle bergaya secara otomatis, tambahkan overlay teks hook, dan terapkan efek video AI. Opsional dubbing ke 30+ bahasa." },
+    { title: "Unduh atau Posting ke Media Sosial", description: "Ekspor klip siap viral Anda atau posting langsung ke TikTok, Instagram Reels, dan YouTube Shorts dari dashboard." }
   ];
 
   const faqs = [
     {
-      question: "What is OpenShorts and how does it work?",
-      answer: "OpenShorts is a free, open source AI clip generator that transforms your long-form videos — podcasts, webinars, livestreams, vlogs, interviews — into viral-ready short clips in 9:16 vertical format. It uses a multi-step AI pipeline: faster-whisper for transcription with word-level timestamps, PySceneDetect for scene boundary detection, and Google Gemini 3.0 Flash AI for identifying the most engaging viral moments. According to HubSpot's 2025 State of Marketing report, short-form video delivers the highest ROI of any content format, and repurposing long-form content into shorts increases total reach by up to 300%."
+      question: "Apa itu Hits Pemuda Batak dan bagaimana cara kerjanya?",
+      answer: "Hits Pemuda Batak is a free, open source AI clip generator that transforms your long-form videos — podcasts, webinars, livestreams, vlogs, interviews — into viral-ready short clips in 9:16 vertical format. It uses a multi-step AI pipeline: faster-whisper for transcription with word-level timestamps, PySceneDetect for scene boundary detection, and Google Gemini 3.0 Flash AI for identifying the most engaging viral moments. According to HubSpot's 2025 State of Marketing report, short-form video delivers the highest ROI of any content format, and repurposing long-form content into shorts increases total reach by up to 300%."
     },
     {
-      question: "Is OpenShorts really free? What's the catch?",
-      answer: "OpenShorts is 100% free and open source. You self-host it using Docker on your own machine or server. It uses three external APIs — all with free tiers. Google Gemini API (required) powers the AI analysis, viral moment detection, and thumbnail generation — its free tier includes 1,500 requests per day. ElevenLabs API (optional) enables AI voice dubbing in 30+ languages — free tier included. Upload-Post API (optional) is a social media API that allows direct publishing to YouTube, TikTok, and Instagram — 10 free uploads/month, no credit card required. There are no watermarks, no usage limits, no monthly subscriptions, and no per-video fees — unlike Opus Clip ($15-228/month) or Kapwing ($24-79/month)."
+      question: "Apakah Hits Pemuda Batak benar-benar gratis? Apa syaratnya?",
+      answer: "Hits Pemuda Batak 100% gratis dan open source. Anda bisa self-host dengan Docker di mesin atau server sendiri. Hits Pemuda Batak memakai API eksternal dengan paket gratis: Gemini (wajib) untuk analisis AI, ElevenLabs (opsional) untuk dubbing 30+ bahasa, dan Upload-Post (opsional) untuk publikasi media sosial."
     },
     {
-      question: "How does OpenShorts compare to Opus Clip?",
-      answer: "OpenShorts is a free, self-hosted alternative to Opus Clip. Both offer AI viral moment detection and smart vertical cropping. Key differences: OpenShorts is completely free vs Opus Clip's $15-228/month pricing. OpenShorts runs on your infrastructure (full data privacy) vs cloud-only. OpenShorts uses Google Gemini 3.0 Flash for AI analysis vs Opus Clip's proprietary model. OpenShorts adds AI voice dubbing in 30+ languages, AI-generated video effects, and hook text overlays. The trade-off is that OpenShorts requires Docker self-hosting, while Opus Clip is a ready-to-use cloud service."
+      question: "Apa bedanya Hits Pemuda Batak dengan Opus Clip?",
+      answer: "Hits Pemuda Batak adalah alternatif gratis dan self-hosted untuk Opus Clip. Keduanya menawarkan deteksi momen viral AI dan smart vertical cropping. Bedanya: Hits Pemuda Batak sepenuhnya gratis, berjalan di infrastruktur Anda sendiri (privasi penuh), dan menambahkan dubbing AI 30+ bahasa, efek video AI, serta overlay hook."
     },
     {
-      question: "How do I turn a long-form video into TikTok or Reels clips?",
-      answer: "Upload your long-form video into OpenShorts, enter your free Gemini API key, and click Process. The AI transcribes it with faster-whisper, detects the best viral moments using Google Gemini 3.0 Flash, and crops them to 9:16 vertical format with MediaPipe face tracking. According to Wyzowl's 2025 Video Marketing Statistics report, 91% of businesses use video as a marketing tool, and repurposed short-form clips drive 2.5x more engagement than original content."
+      question: "Bagaimana mengubah video long-form jadi klip TikTok atau Reels?",
+      answer: "Unggah video long-form ke Hits Pemuda Batak, masukkan API key Gemini, lalu klik Process. AI akan mentranskrip, mendeteksi momen viral terbaik, dan memotong ke format vertikal 9:16 dengan face tracking MediaPipe."
     },
     {
-      question: "What AI does OpenShorts use for viral moment detection?",
-      answer: "OpenShorts uses Google Gemini 3.0 Flash, Google's latest multimodal AI model, for viral moment detection and title generation. The AI receives the full video transcript with timestamps, scene boundary data from PySceneDetect, and analyzes engagement patterns to identify the 3-15 most shareable moments. Each clip is scored based on emotional impact, hook strength, and viral potential — similar to how platforms like TikTok and YouTube rank content."
+      question: "AI apa yang dipakai Hits Pemuda Batak untuk deteksi momen viral?",
+      answer: "Hits Pemuda Batak memakai Google Gemini 3.0 Flash untuk deteksi momen viral dan pembuatan judul. AI menerima transkrip lengkap dengan timestamp serta data batas adegan, lalu menganalisis pola engagement untuk memilih 3-15 momen paling layak dibagikan."
     },
     {
-      question: "Can OpenShorts translate and dub videos into other languages?",
-      answer: "Yes. OpenShorts integrates with ElevenLabs AI dubbing to translate your video audio into over 30 languages while preserving the original speaker's voice characteristics. After dubbing, the system automatically re-transcribes the new audio and generates subtitles in the target language. This makes it easy to repurpose content for global audiences — studies show that dubbed content receives 2-3x more engagement in non-English markets."
+      question: "Bisakah Hits Pemuda Batak menerjemahkan dan menyulih video ke bahasa lain?",
+      answer: "Ya. Hits Pemuda Batak terintegrasi dengan dubbing AI ElevenLabs untuk menerjemahkan audio video ke 30+ bahasa sambil mempertahankan karakter suara pembicara asli. Setelah dubbing, sistem otomatis mentranskrip ulang dan membuat subtitle pada bahasa target."
     },
     {
-      question: "How does the smart vertical cropping work?",
-      answer: "OpenShorts offers two intelligent cropping modes for converting 16:9 horizontal video to 9:16 vertical format. TRACK mode uses MediaPipe face detection with YOLOv8 as fallback to follow a single subject with 'Heavy Tripod' stabilization — the camera moves smoothly like a professional cameraman. GENERAL mode handles group shots and landscapes by creating a blurred background layout. A SpeakerTracker prevents rapid switching between subjects and handles temporary occlusions for smooth results."
+      question: "Bagaimana cara kerja smart vertical cropping?",
+      answer: "Hits Pemuda Batak punya dua mode crop cerdas untuk mengubah video horizontal 16:9 jadi vertikal 9:16. Mode TRACK mengikuti satu subjek dengan deteksi wajah MediaPipe (fallback YOLOv8), sedangkan mode GENERAL menangani shot grup dan lanskap dengan latar blur."
     },
     {
-      question: "Can OpenShorts generate YouTube thumbnails and titles for free?",
-      answer: "Yes. OpenShorts includes a free AI YouTube thumbnail generator, a free AI YouTube title generator, and a free AI YouTube description generator — all powered by Google Gemini 3.0 Flash. Upload your video and the AI suggests 10 viral title options with an interactive refinement chat. Then it generates multiple thumbnail designs using AI image generation — upload a face photo and background image for personalized results. The studio also auto-generates YouTube descriptions with chapter timestamps and lets you publish directly to YouTube. Everything is 100% free with the Gemini free tier."
+      question: "Bisakah Hits Pemuda Batak membuat thumbnail dan judul YouTube gratis?",
+      answer: "Bisa. Hits Pemuda Batak menyediakan generator thumbnail, judul, dan deskripsi YouTube berbasis AI secara gratis dengan Google Gemini 3.0 Flash. Anda bisa unggah video, pilih saran judul viral, dan menghasilkan beberapa desain thumbnail AI."
     },
     {
-      question: "What are the system requirements to run OpenShorts?",
-      answer: "OpenShorts runs on any system with Docker installed. The recommended setup is 8GB+ RAM and a modern multi-core CPU. GPU acceleration (NVIDIA CUDA) is optional but speeds up video processing significantly. The Docker Compose setup handles all dependencies automatically — Python 3.11, FFmpeg, YOLOv8, MediaPipe, faster-whisper, and the React dashboard. It works on Linux, macOS, and Windows (via WSL2/Docker Desktop)."
+      question: "Apa syarat sistem untuk menjalankan Hits Pemuda Batak?",
+      answer: "Hits Pemuda Batak bisa jalan di sistem apa pun yang terpasang Docker. Rekomendasi minimal 8GB RAM dan CPU multi-core modern. Akselerasi GPU (NVIDIA CUDA) opsional, tapi mempercepat proses video secara signifikan."
     },
     {
-      question: "Is there a free open source clip generator?",
-      answer: "Yes — OpenShorts is a 100% free, open source clip generator. Unlike paid clip generators like Opus Clip ($15-228/month) or Kapwing ($24-79/month), OpenShorts lets you generate unlimited clips with no watermarks, no usage limits, and no subscription fees. It also includes a free AI YouTube thumbnail generator, free AI YouTube title generator, and free AI YouTube description generator — features that other clip generators charge extra for. You self-host it with Docker on your own machine for full privacy and control."
+      question: "Apakah ada generator klip open source gratis?",
+      answer: "Ya — Hits Pemuda Batak adalah generator klip open source 100% gratis. Berbeda dari tools berbayar, Anda bisa membuat klip tanpa watermark, tanpa batas pemakaian, dan tanpa biaya langganan."
     },
     {
-      question: "What is the AI UGC Video Generator?",
-      answer: "OpenShorts includes an AI UGC (User Generated Content) video creator that generates marketing videos with AI actors for any product or business. You describe your product or paste a website URL — the AI writes a viral script, generates a realistic AI actor with lip-synced voiceover, adds b-roll visuals, TikTok-style subtitles, and hook text overlays. The result is a ready-to-post vertical video for TikTok, Instagram Reels, or YouTube Shorts. Two cost modes: Low Cost (~$0.65/video using Hailuo + VEED Lipsync) and Premium (~$2/video using Kling Avatar v2)."
+      question: "Apa itu Generator Video AI UGC?",
+      answer: "Hits Pemuda Batak memiliki pembuat video AI UGC (User Generated Content) untuk membuat video pemasaran dengan aktor AI untuk berbagai bisnis. Anda cukup jelaskan produk atau tempel URL, lalu AI menulis skrip, membuat aktor, menambahkan voice-over lip-sync, b-roll, subtitle, dan hook overlay."
     },
     {
-      question: "How much does it cost to generate an AI UGC video?",
-      answer: "OpenShorts itself is free, but the AI Shorts feature uses external APIs (fal.ai for video generation, ElevenLabs for voiceover) that charge per use. Low Cost mode costs approximately $0.65 per video (Flux image $0.05 + ElevenLabs voice $0.10 + Hailuo img2video $0.19 + VEED Lipsync $0.20 + b-roll $0.10). Premium mode costs approximately $2.00 per video using Kling Avatar v2 for higher quality. Both modes are significantly cheaper than hiring UGC creators ($50-500 per video) or using platforms like HeyGen ($24-180/month)."
+      question: "Berapa biaya membuat video AI UGC?",
+      answer: "Hits Pemuda Batak gratis, tetapi fitur AI Shorts memakai API eksternal (fal.ai untuk video, ElevenLabs untuk voice-over) yang berbiaya per pakai. Mode Low Cost sekitar $0.65/video, sedangkan mode Premium sekitar $2.00/video."
     },
     {
-      question: "Can I use the AI UGC Video Generator for any type of business?",
-      answer: "Yes. The AI Shorts generator works for any product, service, or business — not just SaaS. You can use it for restaurants, e-commerce stores, coaching services, local businesses, personal brands, apps, and more. Just describe your business in the text field (e.g. 'Artisan pizza restaurant in Madrid, wood-fired oven, home delivery') or paste your website URL, and the AI generates viral marketing scripts tailored to your business."
+      question: "Apakah Generator Video AI UGC bisa dipakai untuk semua jenis bisnis?",
+      answer: "Bisa. AI Shorts dapat dipakai untuk produk, layanan, atau bisnis apa pun—bukan hanya SaaS. Cukup jelaskan bisnis Anda atau tempel URL website, lalu AI akan membuat skrip pemasaran yang relevan."
     }
   ];
 
   const checkIcon = <Check size={16} className="text-green-400 mx-auto" />;
-  const xIcon = <span className="text-zinc-500 text-sm">Paid</span>;
+  const xIcon = <span className="text-zinc-500 text-sm">Berbayar</span>;
 
   return (
     <div className="min-h-screen bg-background text-white">
@@ -193,13 +193,13 @@ export default function Landing({ onLaunchApp }) {
       <nav className="fixed top-0 w-full z-50 bg-background/80 backdrop-blur-xl border-b border-white/5">
         <div className="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <img src="/logo-openshorts.png" alt="OpenShorts logo" className="w-8 h-8" />
-            <span className="text-lg font-bold">OpenShorts</span>
+            <img src="/logo-hpb.png" alt="Hits Pemuda Batak logo" className="w-8 h-8" />
+            <span className="text-lg font-bold">Hits Pemuda Batak</span>
           </div>
           <div className="hidden md:flex items-center gap-8 text-sm text-zinc-400">
-            <a href="#features" className="hover:text-white transition-colors">Features</a>
-            <a href="#how-it-works" className="hover:text-white transition-colors">How It Works</a>
-            <a href="#comparison" className="hover:text-white transition-colors">Comparison</a>
+            <a href="#features" className="hover:text-white transition-colors">Fitur</a>
+            <a href="#how-it-works" className="hover:text-white transition-colors">Cara Kerja</a>
+            <a href="#comparison" className="hover:text-white transition-colors">Perbandingan</a>
             <a href="#faq" className="hover:text-white transition-colors">FAQ</a>
           </div>
           <div className="flex items-center gap-3">
@@ -216,7 +216,7 @@ export default function Landing({ onLaunchApp }) {
               onClick={onLaunchApp}
               className="bg-primary hover:bg-blue-600 text-white px-5 py-2 rounded-xl text-sm font-medium transition-all active:scale-[0.98] shadow-lg shadow-primary/20"
             >
-              Launch App
+              Buka Aplikasi
             </button>
           </div>
         </div>
@@ -227,17 +227,17 @@ export default function Landing({ onLaunchApp }) {
         <div className="max-w-5xl mx-auto text-center">
           <div className="inline-flex items-center gap-2 bg-primary/10 border border-primary/20 rounded-full px-4 py-1.5 text-sm text-primary mb-8">
             <Sparkles size={14} />
-            <span>Free & Open Source AI Clip Generator + UGC Video Creator</span>
+            <span>Generator Klip AI + Pembuat Video UGC Gratis & Open Source</span>
           </div>
 
           <h1 className="text-4xl md:text-6xl lg:text-7xl font-bold leading-tight mb-6 tracking-tight">
-            Free Open Source
-            <span className="bg-gradient-to-r from-primary via-purple-400 to-pink-500 bg-clip-text text-transparent"> Clip Generator </span>
-            & AI UGC Video Creator
+            Gratis Open Source
+            <span className="bg-gradient-to-r from-primary via-purple-400 to-pink-500 bg-clip-text text-transparent"> Generator Klip </span>
+            & Pembuat Video AI UGC
           </h1>
 
           <p className="hero-description text-lg md:text-xl text-zinc-400 max-w-3xl mx-auto mb-10 leading-relaxed">
-            Three tools in one. <strong className="text-white">Clip Generator:</strong> turn your long-form videos into viral shorts with AI moment detection, smart 9:16 crop, and auto subtitles. <strong className="text-white">AI Shorts:</strong> generate UGC marketing videos with AI actors and lip-sync for any business. <strong className="text-white">YouTube Studio:</strong> free AI thumbnail generator, 10 viral title suggestions with refinement chat, and auto descriptions with chapters. Self-hosted, open source, no limits.
+            Tiga alat dalam satu platform. <strong className="text-white">Generator Klip:</strong> ubah video long-form menjadi shorts viral dengan deteksi momen AI, crop cerdas 9:16, dan subtitle otomatis. <strong className="text-white">AI Shorts:</strong> buat video pemasaran UGC dengan aktor AI dan lip-sync untuk bisnis apa pun. <strong className="text-white">YouTube Studio:</strong> generator thumbnail AI gratis, 10 saran judul viral dengan chat refinement, dan deskripsi otomatis dengan chapter. Self-hosted, open source, tanpa batas.
           </p>
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4 mb-12">
@@ -245,7 +245,7 @@ export default function Landing({ onLaunchApp }) {
               onClick={onLaunchApp}
               className="flex items-center gap-2 bg-primary hover:bg-blue-600 text-white px-8 py-3.5 rounded-xl font-medium transition-all active:scale-[0.98] shadow-lg shadow-primary/20 text-lg"
             >
-              Get Started Free
+              Mulai Gratis
               <ArrowRight size={20} />
             </button>
             <a
@@ -255,13 +255,13 @@ export default function Landing({ onLaunchApp }) {
               className="flex items-center gap-2 bg-white/5 border border-white/10 text-white px-8 py-3.5 rounded-xl font-medium transition-all hover:bg-white/10 text-lg"
             >
               <Github size={20} />
-              View on GitHub
+              Lihat di GitHub
             </a>
           </div>
 
           {/* Platform Icons */}
           <div className="flex items-center justify-center gap-6 text-zinc-500">
-            <span className="text-sm">Export to:</span>
+            <span className="text-sm">Ekspor ke:</span>
             <div className="flex items-center gap-4">
               <div className="flex items-center gap-1.5 text-zinc-400">
                 <TikTokIcon size={18} />
@@ -285,19 +285,19 @@ export default function Landing({ onLaunchApp }) {
         <div className="max-w-5xl mx-auto px-6 py-10 grid grid-cols-2 md:grid-cols-4 gap-8 text-center">
           <div>
             <div className="text-3xl font-bold text-white">100%</div>
-            <div className="text-sm text-zinc-400 mt-1">Free & Open Source</div>
+            <div className="text-sm text-zinc-400 mt-1">Gratis & Open Source</div>
           </div>
           <div>
             <div className="text-3xl font-bold text-white">3</div>
-            <div className="text-sm text-zinc-400 mt-1">Tools in One</div>
+            <div className="text-sm text-zinc-400 mt-1">Alat dalam Satu</div>
           </div>
           <div>
             <div className="text-3xl font-bold text-white">30+</div>
-            <div className="text-sm text-zinc-400 mt-1">Dubbing Languages</div>
+            <div className="text-sm text-zinc-400 mt-1">Bahasa Sulih Suara</div>
           </div>
           <div>
             <div className="text-3xl font-bold text-white">$0</div>
-            <div className="text-sm text-zinc-400 mt-1">No Watermarks</div>
+            <div className="text-sm text-zinc-400 mt-1">Tanpa Watermark</div>
           </div>
         </div>
       </section>
@@ -306,17 +306,17 @@ export default function Landing({ onLaunchApp }) {
       <section className="py-20 px-6">
         <div className="max-w-6xl mx-auto">
           <div className="text-center mb-14">
-            <h2 className="text-3xl md:text-4xl font-bold mb-4">3 Free Tools in 1 Platform</h2>
-            <p className="text-zinc-400 max-w-2xl mx-auto">Everything you need to create, optimize, and publish short-form video content — all free and open source.</p>
+            <h2 className="text-3xl md:text-4xl font-bold mb-4">3 Alat Gratis dalam 1 Platform</h2>
+            <p className="text-zinc-400 max-w-2xl mx-auto">Semua yang Anda butuhkan untuk membuat, mengoptimalkan, dan mempublikasikan konten video short-form — semuanya gratis dan open source.</p>
           </div>
           <div className="grid md:grid-cols-3 gap-6">
             <div className="bg-surface/50 border border-primary/20 rounded-2xl p-8 relative overflow-hidden">
               <div className="absolute top-0 right-0 w-32 h-32 bg-primary/5 rounded-full -translate-y-1/2 translate-x-1/2" />
               <Scissors size={28} className="text-primary mb-4" />
-              <h3 className="text-xl font-bold text-white mb-2">Clip Generator</h3>
-              <p className="text-zinc-400 text-sm leading-relaxed mb-4">Turn your long-form videos into viral-ready 9:16 shorts. AI detects the best moments, crops to vertical with face tracking, and adds subtitles automatically.</p>
+              <h3 className="text-xl font-bold text-white mb-2">Generator Klip</h3>
+              <p className="text-zinc-400 text-sm leading-relaxed mb-4">Ubah video long-form menjadi shorts 9:16 siap viral. AI mendeteksi momen terbaik, crop vertikal dengan face tracking, dan menambahkan subtitle otomatis.</p>
               <ul className="space-y-1.5">
-                {['AI viral moment detection', 'Smart face-tracking crop', 'Auto subtitles + hook overlays', 'AI dubbing in 30+ languages'].map((f, i) => (
+                {['Deteksi momen viral AI', 'Crop cerdas dengan face-tracking', 'Subtitle otomatis + overlay hook', 'Sulih suara AI 30+ bahasa'].map((f, i) => (
                   <li key={i} className="flex items-center gap-2 text-xs text-zinc-400"><Check size={12} className="text-green-400 shrink-0" />{f}</li>
                 ))}
               </ul>
@@ -325,9 +325,9 @@ export default function Landing({ onLaunchApp }) {
               <div className="absolute top-0 right-0 w-32 h-32 bg-violet-500/5 rounded-full -translate-y-1/2 translate-x-1/2" />
               <Sparkles size={28} className="text-violet-400 mb-4" />
               <h3 className="text-xl font-bold text-white mb-2">AI Shorts</h3>
-              <p className="text-zinc-400 text-sm leading-relaxed mb-4">Generate UGC marketing videos with AI actors for any product or business. No camera, no studio. Just describe your product and get a viral-ready video.</p>
+              <p className="text-zinc-400 text-sm leading-relaxed mb-4">Buat video pemasaran UGC dengan aktor AI untuk produk atau bisnis apa pun. Tanpa kamera, tanpa studio. Cukup jelaskan produk Anda dan dapatkan video siap viral.</p>
               <ul className="space-y-1.5">
-                {['AI actor generation + lip-sync', 'Script writing from URL or description', 'B-roll + TikTok-style subtitles', 'From $0.65 per video'].map((f, i) => (
+                {['Generasi aktor AI + lip-sync', 'Penulisan skrip dari URL atau deskripsi', 'B-roll + subtitle gaya TikTok', 'Mulai $0.65 per video'].map((f, i) => (
                   <li key={i} className="flex items-center gap-2 text-xs text-zinc-400"><Check size={12} className="text-green-400 shrink-0" />{f}</li>
                 ))}
               </ul>
@@ -336,9 +336,9 @@ export default function Landing({ onLaunchApp }) {
               <div className="absolute top-0 right-0 w-32 h-32 bg-pink-500/5 rounded-full -translate-y-1/2 translate-x-1/2" />
               <Monitor size={28} className="text-pink-400 mb-4" />
               <h3 className="text-xl font-bold text-white mb-2">YouTube Studio</h3>
-              <p className="text-zinc-400 text-sm leading-relaxed mb-4">Complete free AI YouTube toolkit. Generate thumbnails with your face, get 10 viral title suggestions with refinement chat, and auto-generate descriptions with timestamps.</p>
+              <p className="text-zinc-400 text-sm leading-relaxed mb-4">Toolkit AI YouTube gratis lengkap. Buat thumbnail dengan wajah Anda, dapatkan 10 saran judul viral dengan chat refinement, dan hasilkan deskripsi otomatis dengan timestamp.</p>
               <ul className="space-y-1.5">
-                {['AI thumbnail generator (with face upload)', '10 viral title suggestions + chat', 'Auto descriptions with chapters', 'Direct publish to YouTube'].map((f, i) => (
+                {['Generator thumbnail AI (dengan unggah wajah)', '10 saran judul viral + chat', 'Deskripsi otomatis dengan chapter', 'Publikasi langsung ke YouTube'].map((f, i) => (
                   <li key={i} className="flex items-center gap-2 text-xs text-zinc-400"><Check size={12} className="text-green-400 shrink-0" />{f}</li>
                 ))}
               </ul>
@@ -347,12 +347,12 @@ export default function Landing({ onLaunchApp }) {
         </div>
       </section>
 
-      {/* Features Section */}
+      {/* Fitur Section */}
       <section id="features" className="py-20 px-6">
         <div className="max-w-6xl mx-auto">
           <div className="text-center mb-14">
-            <h2 className="text-3xl md:text-4xl font-bold mb-4">Free AI Clip Generator + UGC Video Creator</h2>
-            <p className="text-zinc-400 max-w-2xl mx-auto">Three tools in one: clip long videos into viral shorts, generate UGC marketing videos with AI actors, and a complete YouTube Studio for thumbnails, titles, and descriptions.</p>
+            <h2 className="text-3xl md:text-4xl font-bold mb-4">Generator Klip AI Gratis + Pembuat Video UGC</h2>
+            <p className="text-zinc-400 max-w-2xl mx-auto">Tiga alat dalam satu: potong video panjang jadi shorts viral, buat video pemasaran UGC dengan aktor AI, dan YouTube Studio lengkap untuk thumbnail, judul, dan deskripsi.</p>
           </div>
           <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
             {features.map((feature, i) => (
@@ -366,36 +366,36 @@ export default function Landing({ onLaunchApp }) {
       <section className="py-20 px-6 bg-surface/20">
         <div className="max-w-5xl mx-auto">
           <div className="text-center mb-14">
-            <h2 className="text-3xl md:text-4xl font-bold mb-4">All APIs Have Free Tiers</h2>
-            <p className="text-zinc-400 max-w-2xl mx-auto">OpenShorts uses three external APIs — all with generous free tiers. Only Gemini is required. Your API keys are encrypted client-side and never stored on the server.</p>
+            <h2 className="text-3xl md:text-4xl font-bold mb-4">Semua API Punya Paket Gratis</h2>
+            <p className="text-zinc-400 max-w-2xl mx-auto">Hits Pemuda Batak memakai beberapa API eksternal — semuanya punya paket gratis yang cukup besar. Hanya Gemini yang wajib. API key Anda dienkripsi di sisi klien dan tidak pernah disimpan di server.</p>
           </div>
           <div className="grid md:grid-cols-3 gap-5">
             <div className="bg-surface/50 border border-white/10 rounded-2xl p-6 relative">
-              <div className="absolute top-4 right-4 bg-primary/20 text-primary text-[10px] font-bold px-2 py-0.5 rounded-full border border-primary/30">REQUIRED</div>
+              <div className="absolute top-4 right-4 bg-primary/20 text-primary text-[10px] font-bold px-2 py-0.5 rounded-full border border-primary/30">WAJIB</div>
               <div className="w-12 h-12 rounded-xl bg-blue-500/10 flex items-center justify-center mb-4">
                 <Cpu size={24} className="text-blue-400" />
               </div>
               <h3 className="text-lg font-semibold text-white mb-1">Google Gemini API</h3>
-              <span className="inline-block text-xs text-green-400 bg-green-500/10 border border-green-500/20 px-2 py-0.5 rounded-full mb-3">Free tier: 1,500 req/day</span>
-              <p className="text-zinc-400 text-sm leading-relaxed">Powers all AI features: viral moment detection, title generation, video effects, YouTube thumbnail creation, and description writing. The core engine of OpenShorts.</p>
+              <span className="inline-block text-xs text-green-400 bg-green-500/10 border border-green-500/20 px-2 py-0.5 rounded-full mb-3">Paket gratis: 1.500 request/hari</span>
+              <p className="text-zinc-400 text-sm leading-relaxed">Menjalankan semua fitur AI: deteksi momen viral, pembuatan judul, efek video, pembuatan thumbnail YouTube, dan penulisan deskripsi. Ini mesin utama Hits Pemuda Batak.</p>
             </div>
             <div className="bg-surface/50 border border-white/10 rounded-2xl p-6 relative">
-              <div className="absolute top-4 right-4 bg-zinc-700/50 text-zinc-400 text-[10px] font-bold px-2 py-0.5 rounded-full border border-zinc-600/30">OPTIONAL</div>
+              <div className="absolute top-4 right-4 bg-zinc-700/50 text-zinc-400 text-[10px] font-bold px-2 py-0.5 rounded-full border border-zinc-600/30">OPSIONAL</div>
               <div className="w-12 h-12 rounded-xl bg-purple-500/10 flex items-center justify-center mb-4">
                 <Languages size={24} className="text-purple-400" />
               </div>
               <h3 className="text-lg font-semibold text-white mb-1">ElevenLabs API</h3>
-              <span className="inline-block text-xs text-green-400 bg-green-500/10 border border-green-500/20 px-2 py-0.5 rounded-full mb-3">Free tier included</span>
-              <p className="text-zinc-400 text-sm leading-relaxed">Enables AI voice dubbing and translation in 30+ languages. Preserves the original speaker's voice while translating audio. Dubbed clips are auto-subtitled.</p>
+              <span className="inline-block text-xs text-green-400 bg-green-500/10 border border-green-500/20 px-2 py-0.5 rounded-full mb-3">Paket gratis tersedia</span>
+              <p className="text-zinc-400 text-sm leading-relaxed">Mengaktifkan sulih suara AI dan terjemahan dalam 30+ bahasa. Menjaga karakter suara pembicara asli saat menerjemahkan audio. Klip hasil dubbing otomatis diberi subtitle.</p>
             </div>
             <div className="bg-surface/50 border border-white/10 rounded-2xl p-6 relative">
-              <div className="absolute top-4 right-4 bg-zinc-700/50 text-zinc-400 text-[10px] font-bold px-2 py-0.5 rounded-full border border-zinc-600/30">OPTIONAL</div>
+              <div className="absolute top-4 right-4 bg-zinc-700/50 text-zinc-400 text-[10px] font-bold px-2 py-0.5 rounded-full border border-zinc-600/30">OPSIONAL</div>
               <div className="w-12 h-12 rounded-xl bg-pink-500/10 flex items-center justify-center mb-4">
                 <Globe size={24} className="text-pink-400" />
               </div>
               <h3 className="text-lg font-semibold text-white mb-1">Upload-Post API</h3>
-              <span className="inline-block text-xs text-green-400 bg-green-500/10 border border-green-500/20 px-2 py-0.5 rounded-full mb-3">Free tier included</span>
-              <p className="text-zinc-400 text-sm leading-relaxed">Enables direct publishing to YouTube, TikTok, and Instagram Reels from the dashboard. <a href="https://www.upload-post.com" target="_blank" rel="noopener noreferrer" className="text-pink-400 hover:text-pink-300 underline">Social media API</a> that lets you post your clips and thumbnails without leaving OpenShorts.</p>
+              <span className="inline-block text-xs text-green-400 bg-green-500/10 border border-green-500/20 px-2 py-0.5 rounded-full mb-3">Paket gratis tersedia</span>
+              <p className="text-zinc-400 text-sm leading-relaxed">Mengaktifkan publikasi langsung ke YouTube, TikTok, dan Instagram Reels dari dashboard. <a href="https://www.upload-post.com" target="_blank" rel="noopener noreferrer" className="text-pink-400 hover:text-pink-300 underline">API media sosial</a> ini memungkinkan Anda memposting klip dan thumbnail tanpa keluar dari Hits Pemuda Batak.</p>
             </div>
           </div>
           <div className="grid md:grid-cols-2 gap-5 mt-5">
@@ -405,8 +405,8 @@ export default function Landing({ onLaunchApp }) {
                 <Zap size={24} className="text-violet-400" />
               </div>
               <h3 className="text-lg font-semibold text-white mb-1">fal.ai API</h3>
-              <span className="inline-block text-xs text-green-400 bg-green-500/10 border border-green-500/20 px-2 py-0.5 rounded-full mb-3">Pay-per-use from $0.04</span>
-              <p className="text-zinc-400 text-sm leading-relaxed">Powers AI Shorts: generates AI actor images (Flux), talking head videos (Hailuo/Kling), and lip-sync (VEED). Required only for the AI UGC video generator.</p>
+              <span className="inline-block text-xs text-green-400 bg-green-500/10 border border-green-500/20 px-2 py-0.5 rounded-full mb-3">Bayar per pakai mulai $0.04</span>
+              <p className="text-zinc-400 text-sm leading-relaxed">Menjalankan AI Shorts: membuat gambar aktor AI (Flux), video talking head (Hailuo/Kling), dan lip-sync (VEED). Dibutuhkan hanya untuk generator video AI UGC.</p>
             </div>
             <div className="bg-surface/50 border border-white/10 rounded-2xl p-6 relative">
               <div className="absolute top-4 right-4 bg-violet-700/50 text-violet-300 text-[10px] font-bold px-2 py-0.5 rounded-full border border-violet-500/30">AI SHORTS</div>
@@ -414,19 +414,19 @@ export default function Landing({ onLaunchApp }) {
                 <Languages size={24} className="text-violet-400" />
               </div>
               <h3 className="text-lg font-semibold text-white mb-1">ElevenLabs TTS</h3>
-              <span className="inline-block text-xs text-green-400 bg-green-500/10 border border-green-500/20 px-2 py-0.5 rounded-full mb-3">Free tier included</span>
-              <p className="text-zinc-400 text-sm leading-relaxed">Generates natural voiceovers for AI Shorts from the script. Multiple voice options for male and female actors in English and Spanish.</p>
+              <span className="inline-block text-xs text-green-400 bg-green-500/10 border border-green-500/20 px-2 py-0.5 rounded-full mb-3">Paket gratis tersedia</span>
+              <p className="text-zinc-400 text-sm leading-relaxed">Membuat voice-over natural untuk AI Shorts dari skrip. Tersedia banyak opsi suara pria dan wanita dalam Bahasa Inggris dan Spanyol.</p>
             </div>
           </div>
         </div>
       </section>
 
-      {/* How It Works Section */}
+      {/* Cara Kerja Section */}
       <section id="how-it-works" className="py-20 px-6">
         <div className="max-w-4xl mx-auto">
           <div className="text-center mb-14">
-            <h2 className="text-3xl md:text-4xl font-bold mb-4">How It Works</h2>
-            <p className="text-zinc-400 max-w-2xl mx-auto">From a long-form video to viral-ready clips in 5 automated steps. The entire pipeline runs on your machine with AI doing the heavy lifting.</p>
+            <h2 className="text-3xl md:text-4xl font-bold mb-4">Cara Kerja</h2>
+            <p className="text-zinc-400 max-w-2xl mx-auto">Dari video long-form menjadi klip siap viral dalam 5 langkah otomatis. Seluruh pipeline berjalan di mesin Anda dengan AI mengerjakan bagian berat.</p>
           </div>
           <div className="space-y-8">
             {steps.map((step, i) => (
@@ -440,8 +440,8 @@ export default function Landing({ onLaunchApp }) {
       <section className="py-20 px-6">
         <div className="max-w-5xl mx-auto">
           <div className="text-center mb-14">
-            <h2 className="text-3xl md:text-4xl font-bold mb-4">Built with Proven Technology</h2>
-            <p className="text-zinc-400 max-w-2xl mx-auto">OpenShorts combines industry-leading AI models and open source tools into a production-ready video processing pipeline.</p>
+            <h2 className="text-3xl md:text-4xl font-bold mb-4">Dibangun dengan Teknologi Teruji</h2>
+            <p className="text-zinc-400 max-w-2xl mx-auto">Hits Pemuda Batak menggabungkan model AI terdepan dan tools open source menjadi pipeline pemrosesan video yang siap produksi.</p>
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             {[
@@ -452,7 +452,7 @@ export default function Landing({ onLaunchApp }) {
               { name: "FFmpeg", desc: "Video Processing" },
               { name: "ElevenLabs", desc: "Voice & TTS" },
               { name: "fal.ai", desc: "AI Video Gen" },
-              { name: "React + Vite", desc: "Dashboard" },
+              { name: "React + Vite", desc: "Dasbor" },
               { name: "Docker", desc: "Deployment" }
             ].map((tech, i) => (
               <div key={i} className="bg-surface/50 border border-white/10 rounded-xl p-4 text-center">
@@ -464,41 +464,41 @@ export default function Landing({ onLaunchApp }) {
         </div>
       </section>
 
-      {/* Comparison Table */}
+      {/* Perbandingan Table */}
       <section id="comparison" className="py-20 px-6 bg-surface/20">
         <div className="max-w-4xl mx-auto">
           <div className="text-center mb-14">
-            <h2 className="text-3xl md:text-4xl font-bold mb-4">Free Clip Generator vs Paid Alternatives</h2>
-            <p className="text-zinc-400 max-w-2xl mx-auto">Why pay $15-228/month for an AI clip generator when you can self-host the same capabilities for free? OpenShorts includes a free YouTube thumbnail generator, AI title suggestions, and auto descriptions — features that paid tools charge extra for.</p>
+            <h2 className="text-3xl md:text-4xl font-bold mb-4">Generator Klip Gratis vs Alternatif Berbayar</h2>
+            <p className="text-zinc-400 max-w-2xl mx-auto">Kenapa bayar $15-228/bulan untuk generator klip AI jika Anda bisa self-host kemampuan serupa secara gratis? Hits Pemuda Batak sudah termasuk generator thumbnail YouTube gratis, saran judul AI, dan deskripsi otomatis — fitur yang biasanya berbayar.</p>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead>
                 <tr className="border-b border-white/10">
-                  <th className="py-3 px-4 text-left text-sm text-zinc-400 font-medium">Feature</th>
+                  <th className="py-3 px-4 text-left text-sm text-zinc-400 font-medium">Fitur</th>
                   <th className="py-3 px-4 text-center text-sm font-medium">
-                    <span className="text-primary">OpenShorts</span>
+                    <span className="text-primary">Hits Pemuda Batak</span>
                   </th>
                   <th className="py-3 px-4 text-center text-sm text-zinc-400 font-medium">Opus Clip</th>
                   <th className="py-3 px-4 text-center text-sm text-zinc-400 font-medium">Kapwing</th>
                 </tr>
               </thead>
               <tbody>
-                <ComparisonRow feature="Price" openshorts={<span className="text-green-400 font-semibold">$0 Free</span>} opusclip={xIcon} kapwing={xIcon} />
-                <ComparisonRow feature="AI Viral Moment Detection" openshorts={checkIcon} opusclip={checkIcon} kapwing={checkIcon} />
-                <ComparisonRow feature="Smart Vertical Cropping" openshorts={checkIcon} opusclip={checkIcon} kapwing={checkIcon} />
-                <ComparisonRow feature="Auto Subtitles" openshorts={checkIcon} opusclip={checkIcon} kapwing={checkIcon} />
-                <ComparisonRow feature="AI Voice Dubbing (30+ langs)" openshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">Limited</span>} kapwing={<span className="text-zinc-500 text-sm">No</span>} />
-                <ComparisonRow feature="AI Video Effects" openshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">No</span>} kapwing={checkIcon} />
-                <ComparisonRow feature="Hook Text Overlays" openshorts={checkIcon} opusclip={checkIcon} kapwing={checkIcon} />
-                <ComparisonRow feature="Self-Hosted / Privacy" openshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">Cloud only</span>} kapwing={<span className="text-zinc-500 text-sm">Cloud only</span>} />
-                <ComparisonRow feature="No Watermark" openshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">Free tier only</span>} kapwing={<span className="text-zinc-500 text-sm">Paid</span>} />
-                <ComparisonRow feature="Open Source" openshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">No</span>} kapwing={<span className="text-zinc-500 text-sm">No</span>} />
-                <ComparisonRow feature="AI YouTube Thumbnail Generator" openshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">No</span>} kapwing={<span className="text-zinc-500 text-sm">Paid</span>} />
-                <ComparisonRow feature="AI Title & Description Generator" openshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">Limited</span>} kapwing={<span className="text-zinc-500 text-sm">Paid</span>} />
-                <ComparisonRow feature="AI UGC Video Generator" openshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">No</span>} kapwing={<span className="text-zinc-500 text-sm">No</span>} />
-                <ComparisonRow feature="AI Actors with Lip-Sync" openshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">No</span>} kapwing={<span className="text-zinc-500 text-sm">No</span>} />
-                <ComparisonRow feature="Usage Limits" openshorts={<span className="text-green-400 text-sm">Unlimited</span>} opusclip={<span className="text-zinc-500 text-sm">Per plan</span>} kapwing={<span className="text-zinc-500 text-sm">Per plan</span>} />
+                <PerbandinganRow feature="Harga" openshorts={<span className="text-green-400 font-semibold">$0 Gratis</span>} opusclip={xIcon} kapwing={xIcon} />
+                <PerbandinganRow feature="Deteksi Momen Viral dengan AI" openshorts={checkIcon} opusclip={checkIcon} kapwing={checkIcon} />
+                <PerbandinganRow feature="Crop Vertikal Cerdas" openshorts={checkIcon} opusclip={checkIcon} kapwing={checkIcon} />
+                <PerbandinganRow feature="Subtitle Otomatis" openshorts={checkIcon} opusclip={checkIcon} kapwing={checkIcon} />
+                <PerbandinganRow feature="Dubbing Suara AI (30+ bahasa)" openshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">Terbatas</span>} kapwing={<span className="text-zinc-500 text-sm">Tidak</span>} />
+                <PerbandinganRow feature="AI Video Effects" openshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">No</span>} kapwing={checkIcon} />
+                <PerbandinganRow feature="Overlay Teks Hook" openshorts={checkIcon} opusclip={checkIcon} kapwing={checkIcon} />
+                <PerbandinganRow feature="Self-Hosted / Privasi" openshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">Hanya cloud</span>} kapwing={<span className="text-zinc-500 text-sm">Hanya cloud</span>} />
+                <PerbandinganRow feature="Tanpa Watermark" openshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">Hanya paket gratis</span>} kapwing={<span className="text-zinc-500 text-sm">Berbayar</span>} />
+                <PerbandinganRow feature="Open Source" openshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">Tidak</span>} kapwing={<span className="text-zinc-500 text-sm">Tidak</span>} />
+                <PerbandinganRow feature="Generator Thumbnail YouTube AI" openshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">Tidak</span>} kapwing={<span className="text-zinc-500 text-sm">Berbayar</span>} />
+                <PerbandinganRow feature="Generator Judul & Deskripsi AI" openshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">Terbatas</span>} kapwing={<span className="text-zinc-500 text-sm">Berbayar</span>} />
+                <PerbandinganRow feature="Generator Video AI UGC" openshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">No</span>} kapwing={<span className="text-zinc-500 text-sm">No</span>} />
+                <PerbandinganRow feature="AI Actors with Lip-Sync" openshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">No</span>} kapwing={<span className="text-zinc-500 text-sm">No</span>} />
+                <PerbandinganRow feature="Batas Pemakaian" openshorts={<span className="text-green-400 text-sm">Tidak terbatas</span>} opusclip={<span className="text-zinc-500 text-sm">Per paket</span>} kapwing={<span className="text-zinc-500 text-sm">Per paket</span>} />
               </tbody>
             </table>
           </div>
@@ -509,29 +509,29 @@ export default function Landing({ onLaunchApp }) {
       <section className="py-20 px-6">
         <div className="max-w-5xl mx-auto">
           <div className="text-center mb-14">
-            <h2 className="text-3xl md:text-4xl font-bold mb-4">Who Uses OpenShorts?</h2>
-            <p className="text-zinc-400 max-w-2xl mx-auto">Content creators, marketers, and agencies use OpenShorts to scale their short-form video production. According to HubSpot's 2025 report, short-form video is the #1 content format with the highest ROI.</p>
+            <h2 className="text-3xl md:text-4xl font-bold mb-4">Siapa yang Menggunakan Hits Pemuda Batak?</h2>
+            <p className="text-zinc-400 max-w-2xl mx-auto">Kreator konten, marketer, dan agensi menggunakan Hits Pemuda Batak untuk menskalakan produksi video short-form mereka.</p>
           </div>
           <div className="grid md:grid-cols-3 gap-5">
             {[
               {
-                title: "Content Creators",
-                description: "Repurpose your long-form videos into TikTok and Reels clips automatically. According to YouTube's Creator Insider data, channels that post Shorts alongside long-form videos see 20-30% more subscriber growth.",
+                title: "Kreator Konten",
+                description: "Ubah video long-form Anda menjadi klip TikTok dan Reels secara otomatis untuk memperluas jangkauan konten.",
                 icon: Youtube
               },
               {
-                title: "Social Media Managers",
-                description: "Scale short-form content production for multiple clients. According to Sprout Social's 2025 Index, 66% of consumers find short-form video the most engaging content type. Process videos in batch and publish directly from one dashboard.",
+                title: "Manajer Media Sosial",
+                description: "Skalakan produksi konten short-form untuk banyak klien. Proses video secara batch dan publikasikan langsung dari satu dashboard.",
                 icon: Instagram
               },
               {
-                title: "Podcasters & Educators",
-                description: "Extract the most engaging moments from podcast episodes and educational content. Research by Headliner shows that podcast clips on social media increase episode downloads by 72% on average.",
+                title: "Podcaster & Edukator",
+                description: "Ambil momen paling menarik dari episode podcast dan konten edukasi untuk dijadikan klip short-form.",
                 icon: FileVideo
               },
               {
-                title: "Businesses & Brands",
-                description: "Generate UGC-style marketing videos for any product or business with AI actors. No camera, no studio, no influencer budget. Just describe your product and get a viral-ready video with lip-synced AI avatar, voiceover, b-roll, and subtitles — from $0.65 per video.",
+                title: "Bisnis & Brand",
+                description: "Buat video pemasaran gaya UGC dengan aktor AI untuk produk atau bisnis apa pun. Tanpa kamera, tanpa studio, tanpa biaya influencer.",
                 icon: Sparkles
               }
             ].map((useCase, i) => (
@@ -549,8 +549,8 @@ export default function Landing({ onLaunchApp }) {
       <section id="faq" className="py-20 px-6 bg-surface/20">
         <div className="max-w-3xl mx-auto">
           <div className="text-center mb-14">
-            <h2 className="text-3xl md:text-4xl font-bold mb-4">Frequently Asked Questions</h2>
-            <p className="text-zinc-400">Everything you need to know about OpenShorts, from setup to features.</p>
+            <h2 className="text-3xl md:text-4xl font-bold mb-4">Pertanyaan yang Sering Diajukan</h2>
+            <p className="text-zinc-400">Semua yang perlu Anda tahu tentang Hits Pemuda Batak, dari setup sampai fitur.</p>
           </div>
           <div className="space-y-3">
             {faqs.map((faq, i) => (
@@ -569,14 +569,14 @@ export default function Landing({ onLaunchApp }) {
       {/* CTA Section */}
       <section className="py-20 px-6">
         <div className="max-w-3xl mx-auto text-center">
-          <h2 className="text-3xl md:text-4xl font-bold mb-4">Start Creating Viral Videos for Free</h2>
-          <p className="text-zinc-400 mb-8 max-w-xl mx-auto">No sign-up, no credit card, no watermarks. Generate viral clips from long videos or create AI UGC marketing videos with AI actors for any business. Self-host with Docker.</p>
+          <h2 className="text-3xl md:text-4xl font-bold mb-4">Mulai Buat Video Viral Gratis</h2>
+          <p className="text-zinc-400 mb-8 max-w-xl mx-auto">Tanpa daftar, tanpa kartu kredit, tanpa watermark. Buat klip viral dari video panjang atau buat video pemasaran AI UGC dengan aktor AI untuk bisnis apa pun. Self-host dengan Docker.</p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
             <button
               onClick={onLaunchApp}
               className="flex items-center gap-2 bg-primary hover:bg-blue-600 text-white px-8 py-3.5 rounded-xl font-medium transition-all active:scale-[0.98] shadow-lg shadow-primary/20 text-lg"
             >
-              Launch OpenShorts
+              Buka 
               <ArrowRight size={20} />
             </button>
             <a
@@ -586,7 +586,7 @@ export default function Landing({ onLaunchApp }) {
               className="flex items-center gap-2 text-zinc-400 hover:text-white transition-colors text-sm"
             >
               <Github size={18} />
-              Star on GitHub
+              Beri Star di GitHub
             </a>
           </div>
         </div>
@@ -596,14 +596,14 @@ export default function Landing({ onLaunchApp }) {
       <footer className="border-t border-white/5 py-10 px-6">
         <div className="max-w-5xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <img src="/logo-openshorts.png" alt="OpenShorts" className="w-6 h-6" />
-            <span className="text-sm text-zinc-400">OpenShorts — Free Open Source Clip Generator & AI UGC Video Creator</span>
+            <img src="/logo-hpb.png" alt="Hits Pemuda Batak" className="w-6 h-6" />
+            <span className="text-sm text-zinc-400">Hits Pemuda Batak — Generator Klip Open Source Gratis & Pembuat Video AI UGC</span>
           </div>
           <div className="flex items-center gap-6 text-sm text-zinc-500">
             <a href="https://github.com/mutonby/openshorts" target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">GitHub</a>
-            <a href="#features" className="hover:text-white transition-colors">Features</a>
+            <a href="#features" className="hover:text-white transition-colors">Fitur</a>
             <a href="#faq" className="hover:text-white transition-colors">FAQ</a>
-            <a href="#legal" className="hover:text-white transition-colors">Terms & Privacy</a>
+            <a href="#legal" className="hover:text-white transition-colors">Syarat & Privasi</a>
           </div>
         </div>
       </footer>

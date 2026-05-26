@@ -53,11 +53,11 @@ export default function KeyInput({ onKeySet, savedKey }) {
                         : 'bg-primary hover:bg-blue-600 text-white shadow-lg shadow-primary/20'
                         }`}
                 >
-                    {isSaved ? <><Check size={18} /> Ready</> : 'Set Key'}
+                    {isSaved ? <><Check size={18} />Siap</> : 'Simpan Key'}
                 </button>
             </div>
             <p className="mt-3 text-xs text-zinc-500">
-                Your key is stored locally in your browser for convenience.
+                Key Anda disimpan lokal di browser untuk kemudahan.
                 <br />
                 <a
                     href="https://aistudio.google.com/app/apikey"
@@ -65,7 +65,7 @@ export default function KeyInput({ onKeySet, savedKey }) {
                     rel="noopener noreferrer"
                     className="text-primary hover:underline mt-1 inline-block"
                 >
-                    Get your free Gemini API Key here →
+                    Dapatkan API Key Gemini gratis di sini →
                 </a>
             </p>
         </div>

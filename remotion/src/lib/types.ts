@@ -10,6 +10,7 @@ export interface CaptionWord {
 // --- Subtitle config ---
 export type SubtitleAnimation = "none" | "word-highlight" | "pop" | "karaoke";
 export type SubtitlePosition = "top" | "middle" | "bottom";
+export type SubtitleCaseMode = "normal" | "upper" | "lower" | "title";
 
 export interface SubtitleStyle {
   fontFamily: string;
@@ -21,11 +22,18 @@ export interface SubtitleStyle {
   bgColor: string;
   bgOpacity: number;
   animation: SubtitleAnimation;
+  fontWeight: number;
+  italic: boolean;
+  underline: boolean;
+  caseMode: SubtitleCaseMode;
+  letterSpacing: number;
+  lineHeight: number;
 }
 
 export interface SubtitleConfig {
   captions: CaptionWord[];
   position: SubtitlePosition;
+  positionYPercent?: number;
   style: SubtitleStyle;
 }
 
@@ -87,11 +95,18 @@ export const subtitleStyleSchema = z.object({
   bgColor: z.string(),
   bgOpacity: z.number().min(0).max(1),
   animation: z.enum(["none", "word-highlight", "pop", "karaoke"]),
+  fontWeight: z.number(),
+  italic: z.boolean(),
+  underline: z.boolean(),
+  caseMode: z.enum(["normal", "upper", "lower", "title"]),
+  letterSpacing: z.number(),
+  lineHeight: z.number(),
 });
 
 export const subtitleConfigSchema = z.object({
   captions: z.array(captionWordSchema),
   position: z.enum(["top", "middle", "bottom"]),
+  positionYPercent: z.number().min(0).max(100).optional(),
   style: subtitleStyleSchema,
 });
 

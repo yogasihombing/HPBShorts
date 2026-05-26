@@ -173,7 +173,7 @@ export default function ScheduleWeekModal({ isOpen, onClose, clips, jobId, uploa
 
                 {/* Header */}
                 <div className="flex items-center gap-3 mb-6">
-                    <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-purple-500 to-indigo-600 flex items-center justify-center">
+                    <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-primary-dark flex items-center justify-center">
                         <Calendar size={20} className="text-white" />
                     </div>
                     <div>
@@ -185,7 +185,7 @@ export default function ScheduleWeekModal({ isOpen, onClose, clips, jobId, uploa
                 {!uploadPostKey && (
                     <div className="mb-4 p-3 bg-yellow-500/10 border border-yellow-500/20 text-yellow-200 text-xs rounded-lg flex items-start gap-2">
                         <AlertCircle size={14} className="mt-0.5 shrink-0" />
-                        <div>Configura tu API Key de Upload-Post en Settings primero.</div>
+                        <div>Atur API Key Upload-Post di Pengaturan terlebih dahulu.</div>
                     </div>
                 )}
 
@@ -193,7 +193,7 @@ export default function ScheduleWeekModal({ isOpen, onClose, clips, jobId, uploa
                 <div className="mb-5 grid grid-cols-2 gap-3">
                     <div>
                         <label className="block text-xs font-bold text-zinc-400 mb-2 flex items-center gap-2">
-                            <Clock size={14} className="text-purple-400" />
+                            <Clock size={14} className="text-primary-light" />
                             Hora
                         </label>
                         <input
@@ -201,19 +201,19 @@ export default function ScheduleWeekModal({ isOpen, onClose, clips, jobId, uploa
                             value={time}
                             onChange={(e) => setTime(e.target.value)}
                             disabled={scheduling}
-                            className="w-full bg-black/40 border border-white/10 rounded-lg p-3 text-sm text-white focus:outline-none focus:border-purple-500/50 [color-scheme:dark]"
+                            className="w-full bg-black/40 border border-white/10 rounded-lg p-3 text-sm text-white focus:outline-none focus:border-primary/50 [color-scheme:dark]"
                         />
                     </div>
                     <div>
                         <label className="block text-xs font-bold text-zinc-400 mb-2 flex items-center gap-2">
-                            <Globe size={14} className="text-indigo-400" />
+                            <Globe size={14} className="text-primary-light" />
                             Zona horaria
                         </label>
                         <select
                             value={timezone}
                             onChange={(e) => setTimezone(e.target.value)}
                             disabled={scheduling}
-                            className="w-full bg-black/40 border border-white/10 rounded-lg p-3 text-sm text-white focus:outline-none focus:border-indigo-500/50 appearance-none cursor-pointer"
+                            className="w-full bg-black/40 border border-white/10 rounded-lg p-3 text-sm text-white focus:outline-none focus:border-primary/50 appearance-none cursor-pointer"
                         >
                             {TIMEZONES.map(tz => (
                                 <option key={tz.value} value={tz.value}>{tz.label}</option>
@@ -255,7 +255,7 @@ export default function ScheduleWeekModal({ isOpen, onClose, clips, jobId, uploa
                     {schedule.map(({ clip, index, date }) => (
                         <div key={index} className="flex items-center gap-3 p-3 bg-white/5 rounded-xl border border-white/5 hover:border-white/10 transition-colors">
                             <div className="w-14 shrink-0 text-center">
-                                <div className="text-[10px] font-bold text-purple-400 uppercase">{getDayLabel(date)}</div>
+                                <div className="text-[10px] font-bold text-primary-light uppercase">{getDayLabel(date)}</div>
                                 <div className="text-lg font-bold text-white leading-tight">{date.getDate()}</div>
                                 <div className="text-[10px] text-zinc-500">{MONTHS[date.getMonth()]}</div>
                             </div>
@@ -280,7 +280,7 @@ export default function ScheduleWeekModal({ isOpen, onClose, clips, jobId, uploa
                                     <AlertCircle size={18} className="text-red-400" />
                                 )}
                                 {scheduling && progress.current === index && (
-                                    <Loader2 size={18} className="text-purple-400 animate-spin" />
+                                    <Loader2 size={18} className="text-primary-light animate-spin" />
                                 )}
                                 {!scheduling && progress.results[index] === undefined && (
                                     <div className="w-4 h-4 rounded-full border-2 border-zinc-700" />
@@ -327,16 +327,16 @@ export default function ScheduleWeekModal({ isOpen, onClose, clips, jobId, uploa
                         </div>
                         <div className="w-full h-2 bg-white/5 rounded-full overflow-hidden">
                             <div
-                                className={`h-full rounded-full transition-all duration-500 ${done && failCount === 0 ? 'bg-green-500' : done && failCount > 0 ? 'bg-yellow-500' : 'bg-purple-500'}`}
+                                className={`h-full rounded-full transition-all duration-500 ${done && failCount === 0 ? 'bg-green-500' : done && failCount > 0 ? 'bg-yellow-500' : 'bg-primary'}`}
                                 style={{ width: `${(progress.current / progress.total) * 100}%` }}
                             />
                         </div>
                         {done && (
                             <div className="mt-3 text-xs text-center">
                                 {failCount === 0 ? (
-                                    <span className="text-green-400">Todos los clips programados correctamente</span>
+                                    <span className="text-green-400">Semua klip berhasil dijadwalkan</span>
                                 ) : (
-                                    <span className="text-yellow-400">{successCount} programados, {failCount} fallidos</span>
+                                    <span className="text-yellow-400">{successCount} terjadwal, {failCount} gagal</span>
                                 )}
                             </div>
                         )}
@@ -350,23 +350,23 @@ export default function ScheduleWeekModal({ isOpen, onClose, clips, jobId, uploa
                         disabled={scheduling}
                         className="flex-1 py-3 bg-white/5 hover:bg-white/10 text-zinc-300 rounded-xl font-medium transition-colors disabled:opacity-50"
                     >
-                        {done ? 'Cerrar' : 'Cancelar'}
+                        {done ? 'Tutup' : 'Batal'}
                     </button>
                     {!done ? (
                         <button
                             onClick={handleScheduleAll}
                             disabled={scheduling || !uploadPostKey || selectedPlatforms.length === 0}
-                            className="flex-1 py-3 bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-400 hover:to-indigo-500 text-white rounded-xl font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                            className="flex-1 py-3 bg-gradient-to-r from-primary to-primary-dark hover:from-primary-light hover:to-primary text-white rounded-xl font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                         >
                             {scheduling ? (
                                 <>
                                     <Loader2 size={16} className="animate-spin" />
-                                    Programando...
+                                    Menjadwalkan...
                                 </>
                             ) : (
                                 <>
                                     <Calendar size={16} />
-                                    Programar {clips?.length || 0} Clips
+                                    Jadwalkan {clips?.length || 0} Klip
                                 </>
                             )}
                         </button>
@@ -375,7 +375,7 @@ export default function ScheduleWeekModal({ isOpen, onClose, clips, jobId, uploa
                             href="https://app.upload-post.com/calendar"
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="flex-1 py-3 bg-gradient-to-r from-violet-500 to-purple-600 hover:from-violet-400 hover:to-purple-500 text-white rounded-xl font-bold transition-all flex items-center justify-center gap-2 no-underline"
+                            className="flex-1 py-3 bg-gradient-to-r from-primary to-primary-dark hover:from-primary-light hover:to-primary text-white rounded-xl font-bold transition-all flex items-center justify-center gap-2 no-underline"
                         >
                             <ExternalLink size={16} />
                             Ver Calendario

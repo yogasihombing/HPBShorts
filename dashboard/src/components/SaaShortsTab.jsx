@@ -46,7 +46,7 @@ export default function SaaShortsTab({ geminiApiKey, elevenLabsKey, falKey, uplo
   const [videoMode, setVideoMode] = useState('lowcost'); // "lowcost" or "premium"
   const [description, setDescription] = useState('');
   const [style, setStyle] = useState('ugc');
-  const [language, setLanguage] = useState('en');
+  const [language, setBahasa] = useState('en');
   const [actorGender, setActorGender] = useState('female');
   const [numScripts, setNumScripts] = useState(3);
   const [analyzing, setAnalyzing] = useState(false);
@@ -144,7 +144,7 @@ export default function SaaShortsTab({ geminiApiKey, elevenLabsKey, falKey, uplo
             // Job lost (server restart) — treat as failed so Retry appears
             setGenStatus('failed');
             setGenerating(false);
-            setGenLogs((prev) => [...prev, 'Job lost after server restart. Click Retry to resume from cached assets.']);
+            setGenLogs((prev) => [...prev, 'Job hilang setelah server restart. Klik Coba Ulang untuk lanjut dari aset cache.']);
             clearInterval(interval);
             return;
           }
@@ -308,7 +308,7 @@ export default function SaaShortsTab({ geminiApiKey, elevenLabsKey, falKey, uplo
   const handleRetry = async () => {
     if (!jobId) return;
     setGenerating(true);
-    setGenLogs(['Retrying from cached assets...']);
+    setGenLogs(['Mengulang dari aset cache...']);
     setGenStatus('processing');
     setGenResult(null);
 
@@ -337,7 +337,7 @@ export default function SaaShortsTab({ geminiApiKey, elevenLabsKey, falKey, uplo
       });
 
       if (!res.ok) {
-        let msg = 'Retry failed';
+        let msg = 'Coba ulang gagal';
         try { const err = await res.json(); msg = err.detail || msg; } catch { msg = await res.text() || msg; }
         throw new Error(msg);
       }
@@ -346,7 +346,7 @@ export default function SaaShortsTab({ geminiApiKey, elevenLabsKey, falKey, uplo
       setJobId(data.job_id);
     } catch (e) {
       setGenStatus('failed');
-      setGenLogs((prev) => [...prev, `Retry error: ${e.message}`]);
+      setGenLogs((prev) => [...prev, `Kesalahan coba ulang: ${e.message}`]);
       setGenerating(false);
     }
   };
@@ -391,7 +391,7 @@ export default function SaaShortsTab({ geminiApiKey, elevenLabsKey, falKey, uplo
               AI Shorts
             </h1>
             <p className="text-sm text-zinc-500 mt-1">
-              Generate viral UGC videos for any product or business
+              Buat video UGC viral untuk produk atau bisnis apa pun
             </p>
           </div>
           {step > 0 && (
@@ -403,7 +403,7 @@ export default function SaaShortsTab({ geminiApiKey, elevenLabsKey, falKey, uplo
 
         {/* Progress Steps */}
         <div className="flex items-center gap-2 mb-8">
-          {['Setup', 'Analysis', 'Configure', 'Generate', 'Result'].map((label, i) => (
+          {['Persiapan', 'Analisis', 'Konfigurasi', 'Buat', 'Hasil'].map((label, i) => (
             <React.Fragment key={i}>
               {i > 0 && <div className={`flex-1 h-px ${i <= step ? 'bg-violet-500' : 'bg-white/10'}`} />}
               <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
@@ -428,9 +428,9 @@ export default function SaaShortsTab({ geminiApiKey, elevenLabsKey, falKey, uplo
         {step === 0 && (
           <div className="animate-[fadeIn_0.3s_ease-out] space-y-6">
             <div className="glass-panel p-8 space-y-6">
-              {/* Video Mode Selector */}
+              {/* Mode Video Selector */}
               <div>
-                <label className="block text-sm font-medium text-zinc-300 mb-3">Video Mode</label>
+                <label className="block text-sm font-medium text-zinc-300 mb-3">Mode Video</label>
                 <div className="grid grid-cols-2 gap-3">
                   <button
                     onClick={() => setVideoMode('lowcost')}
@@ -495,7 +495,7 @@ export default function SaaShortsTab({ geminiApiKey, elevenLabsKey, falKey, uplo
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-zinc-300 mb-3">Language</label>
+                <label className="block text-sm font-medium text-zinc-300 mb-3">Bahasa</label>
                 <div className="flex gap-2 mb-6">
                   {[
                     { id: 'en', label: 'English', flag: '🇺🇸' },
@@ -503,7 +503,7 @@ export default function SaaShortsTab({ geminiApiKey, elevenLabsKey, falKey, uplo
                   ].map((l) => (
                     <button
                       key={l.id}
-                      onClick={() => setLanguage(l.id)}
+                      onClick={() => setBahasa(l.id)}
                       className={`flex-1 p-3 rounded-xl border text-center transition-all ${
                         language === l.id
                           ? 'border-violet-500/50 bg-violet-500/10 text-violet-300'
@@ -595,7 +595,7 @@ export default function SaaShortsTab({ geminiApiKey, elevenLabsKey, falKey, uplo
                 ) : (
                   <>
                     <Sparkles size={16} />
-                    {url.trim() ? 'Research & Generate Scripts' : 'Generate Scripts'}
+                    {url.trim() ? 'Riset & Buat Skrip' : 'Buat Skrip'}
                   </>
                 )}
               </button>
@@ -611,7 +611,7 @@ export default function SaaShortsTab({ geminiApiKey, elevenLabsKey, falKey, uplo
               <div className="glass-panel p-4">
                 <MessageSquare size={16} className="text-violet-400 mb-2" />
                 <h3 className="text-sm font-medium text-zinc-300">Pain Point Scripts</h3>
-                <p className="text-xs text-zinc-500 mt-1">Generates hook-problem-solution scripts targeting your audience&apos;s real pain points.</p>
+                <p className="text-xs text-zinc-500 mt-1">Membuat skrip hook-masalah-solusi yang menargetkan masalah nyata audiens Anda.</p>
               </div>
               <div className="glass-panel p-4">
                 <Film size={16} className="text-violet-400 mb-2" />
@@ -757,7 +757,7 @@ export default function SaaShortsTab({ geminiApiKey, elevenLabsKey, falKey, uplo
             <div>
               <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
                 <Sparkles size={18} className="text-yellow-400" />
-                Generated Scripts
+                Skrip Hasil
                 <span className="text-xs bg-white/10 px-2 py-0.5 rounded-full ml-auto">{scripts.length} scripts</span>
               </h2>
 
@@ -1055,8 +1055,8 @@ export default function SaaShortsTab({ geminiApiKey, elevenLabsKey, falKey, uplo
                   </div>
                 </div>
 
-                {/* Generate New Actors */}
-                <p className="text-xs text-zinc-500 mb-2">{actorGallery.length > 0 ? 'Or generate new actors:' : 'Or describe your actor:'}</p>
+                {/* Buat Aktor Baru */}
+                <p className="text-xs text-zinc-500 mb-2">{actorGallery.length > 0 ? 'Atau buat aktor baru:' : 'Atau deskripsikan aktor Anda:'}</p>
                 <textarea
                   value={actorDescription}
                   onChange={(e) => { setActorDescription(e.target.value); setActorOptions([]); }}
@@ -1094,13 +1094,13 @@ export default function SaaShortsTab({ geminiApiKey, elevenLabsKey, falKey, uplo
                   disabled={generatingActors || !falKey || !actorDescription}
                   className="mt-2 w-full text-sm bg-violet-500/20 text-violet-300 px-4 py-2.5 rounded-lg hover:bg-violet-500/30 transition-colors disabled:opacity-40 flex items-center justify-center gap-2 font-medium"
                 >
-                  {generatingActors ? <><Loader2 size={14} className="animate-spin" /> Generating 3 actors...</> : <><User size={14} /> {actorOptions.length > 0 ? 'Regenerate Actors' : 'Generate 3 New Actors'} (~$0.06)</>}
+                  {generatingActors ? <><Loader2 size={14} className="animate-spin" /> Membuat 3 aktor...</> : <><User size={14} /> {actorOptions.length > 0 ? 'Buat Ulang Aktor' : 'Buat 3 Aktor Baru'} (~$0.06)</>}
                 </button>
 
                 {/* Newly Generated Actor Options */}
                 {actorOptions.length > 0 && (
                   <div className="mt-3">
-                    <p className="text-xs text-zinc-400 mb-2">New actors (select one):</p>
+                    <p className="text-xs text-zinc-400 mb-2">Aktor baru (pilih satu):</p>
                     <div className="grid grid-cols-3 gap-3">
                       {actorOptions.map((imgUrl, i) => (
                         <button
@@ -1126,14 +1126,14 @@ export default function SaaShortsTab({ geminiApiKey, elevenLabsKey, falKey, uplo
                 )}
 
                 {!selectedActor && (actorOptions.length > 0 || actorGallery.length > 0) && (
-                  <p className="text-xs text-amber-400 mt-2 flex items-center gap-1"><AlertCircle size={12} /> Select an actor to continue</p>
+                  <p className="text-xs text-amber-400 mt-2 flex items-center gap-1"><AlertCircle size={12} /> Pilih aktor untuk melanjutkan</p>
                 )}
               </div>
 
               {/* Narration Edit */}
               <div>
                 <label className="block text-sm font-medium text-zinc-300 mb-2 flex items-center gap-2">
-                  <MessageSquare size={14} /> Narration Script
+                  <MessageSquare size={14} /> Skrip Narasi
                 </label>
                 <textarea
                   value={editedNarration}
@@ -1147,7 +1147,7 @@ export default function SaaShortsTab({ geminiApiKey, elevenLabsKey, falKey, uplo
               {/* Cost Estimate */}
               <div className="p-3 bg-white/5 rounded-lg border border-white/10">
                 <div className="flex items-center justify-between text-sm">
-                  <span className="text-zinc-400">Estimated cost</span>
+                  <span className="text-zinc-400">Estimasi biaya</span>
                   <span className="text-green-400 font-semibold">~${videoMode === 'lowcost' ? '0.65' : '2.50'}</span>
                 </div>
                 <div className="text-[10px] text-zinc-600 mt-1">
@@ -1163,7 +1163,7 @@ export default function SaaShortsTab({ geminiApiKey, elevenLabsKey, falKey, uplo
                 <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-lg flex items-center gap-2 text-sm text-amber-400">
                   <AlertCircle size={14} />
                   {!falKey && 'fal.ai API key missing. '}{!elevenLabsKey && 'ElevenLabs API key missing. '}
-                  Set them in Settings.
+                  Atur dulu di Pengaturan.
                 </div>
               )}
             </div>
@@ -1180,9 +1180,9 @@ export default function SaaShortsTab({ geminiApiKey, elevenLabsKey, falKey, uplo
                 {generating ? (
                   <><Loader2 size={14} className="animate-spin" /> Generating...</>
                 ) : !selectedActor ? (
-                  <><User size={14} /> Select an actor first</>
+                  <><User size={14} /> Pilih aktor terlebih dahulu</>
                 ) : (
-                  <><Film size={14} /> Generate Video (~${videoMode === 'lowcost' ? '0.65' : '2.00'})</>
+                  <><Film size={14} /> Buat Video (~${videoMode === 'lowcost' ? '0.65' : '2.00'})</>
                 )}
               </button>
             </div>
@@ -1280,14 +1280,14 @@ export default function SaaShortsTab({ geminiApiKey, elevenLabsKey, falKey, uplo
                       onClick={() => { setStep(2); setGenStatus('idle'); setGenerating(false); }}
                       className="btn-secondary px-4 py-2 text-sm flex items-center gap-2"
                     >
-                      <ChevronLeft size={14} /> Change Voice/Settings
+                      <ChevronLeft size={14} /> Ubah Suara/Pengaturan
                     </button>
                     <button
                       onClick={handleRetry}
                       disabled={generating}
                       className="btn-primary px-4 py-2 text-sm flex items-center gap-2"
                     >
-                      <RefreshCw size={14} /> Retry
+                      <RefreshCw size={14} /> Coba Ulang
                     </button>
                   </div>
                 </div>
@@ -1302,7 +1302,7 @@ export default function SaaShortsTab({ geminiApiKey, elevenLabsKey, falKey, uplo
             <div className="glass-panel p-6">
               <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
                 <Sparkles className="text-yellow-400" size={18} />
-                Your SaaS Short is Ready!
+                SaaS Short Anda Siap!
               </h2>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -1395,14 +1395,14 @@ export default function SaaShortsTab({ geminiApiKey, elevenLabsKey, falKey, uplo
                     </button>
                   </div>
 
-                  {/* Publish to Social Media */}
+                  {/* Publikasikan ke Media Sosial */}
                   <div className="p-4 bg-white/5 rounded-xl border border-white/10 space-y-3 mt-2">
                     <h3 className="text-sm font-semibold text-zinc-300 flex items-center gap-2">
-                      <Share2 size={14} /> Publish to Social Media
+                      <Share2 size={14} /> Publikasikan ke Media Sosial
                     </h3>
 
                     {!uploadPostKey ? (
-                      <p className="text-xs text-zinc-500">Set your Upload-Post API key in Settings to enable publishing.</p>
+                      <p className="text-xs text-zinc-500">Atur Upload-Post API key di Pengaturan untuk mengaktifkan publikasi.</p>
                     ) : (
                       <>
                         {/* Platform checkboxes */}
@@ -1449,8 +1449,8 @@ export default function SaaShortsTab({ geminiApiKey, elevenLabsKey, falKey, uplo
                         <button
                           onClick={async () => {
                             const selected = Object.keys(publishPlatforms).filter(k => publishPlatforms[k]);
-                            if (selected.length === 0) { setPublishResult({ ok: false, msg: 'Select at least one platform' }); return; }
-                            if (isScheduling && !scheduleDate) { setPublishResult({ ok: false, msg: 'Select a date' }); return; }
+                            if (selected.length === 0) { setPublishResult({ ok: false, msg: 'Pilih minimal satu platform' }); return; }
+                            if (isScheduling && !scheduleDate) { setPublishResult({ ok: false, msg: 'Pilih tanggal' }); return; }
 
                             setPublishing(true);
                             setPublishResult(null);
@@ -1473,10 +1473,10 @@ export default function SaaShortsTab({ geminiApiKey, elevenLabsKey, falKey, uplo
                                 body: JSON.stringify(payload),
                               });
                               if (!res.ok) {
-                                const err = await res.json().catch(() => ({ detail: 'Failed' }));
-                                throw new Error(err.detail || 'Failed');
+                                const err = await res.json().catch(() => ({ detail: 'Gagal' }));
+                                throw new Error(err.detail || 'Gagal');
                               }
-                              setPublishResult({ ok: true, msg: isScheduling ? 'Scheduled!' : 'Published!' });
+                              setPublishResult({ ok: true, msg: isScheduling ? 'Terjadwal!' : 'Berhasil dipublikasikan!' });
                             } catch (e) {
                               setPublishResult({ ok: false, msg: e.message });
                             } finally {
@@ -1487,9 +1487,9 @@ export default function SaaShortsTab({ geminiApiKey, elevenLabsKey, falKey, uplo
                           className="w-full btn-primary py-2 text-sm flex items-center justify-center gap-2 disabled:opacity-50"
                         >
                           {publishing ? (
-                            <><Loader2 size={14} className="animate-spin" /> {isScheduling ? 'Scheduling...' : 'Publishing...'}</>
+                            <><Loader2 size={14} className="animate-spin" /> {isScheduling ? 'Menjadwalkan...' : 'Memublikasikan...'}</>
                           ) : (
-                            <><Share2 size={14} /> {isScheduling ? 'Schedule Post' : 'Publish Now'}</>
+                            <><Share2 size={14} /> {isScheduling ? 'Jadwalkan Post' : 'Publikasikan Sekarang'}</>
                           )}
                         </button>
 

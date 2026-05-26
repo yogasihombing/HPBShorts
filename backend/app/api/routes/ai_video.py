@@ -1,0 +1,87 @@
+import glob
+import os
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Request
+
+from ...schemas.ai_video import (
+    AiVideoGenerateRequest,
+    AiVideoHistoryResponse,
+    AiVideoStatusResponse,
+    AiVideoUsageResponse,
+)
+from ...services import ai_video_service
+from ...core.config import get_settings, is_truthy
+
+router = APIRouter(tags=["ai-video"])
+settings = get_settings()
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+@router.post("/api/ai-video/generate")
+async def ai_video_generate(req: AiVideoGenerateRequest, request: Request):
+    return await ai_video_service.generate(req, request)
+
+
+@router.get("/api/ai-video/status/{job_id}", response_model=AiVideoStatusResponse)
+async def ai_video_status(job_id: str, request: Request):
+    return await ai_video_service.status(job_id, request)
+
+
+@router.get("/api/ai-video/history", response_model=AiVideoHistoryResponse)
+async def ai_video_history(request: Request, limit: int = 20):
+    return await ai_video_service.history(limit=limit, request=request)
+
+
+@router.get("/api/ai-video/usage", response_model=AiVideoUsageResponse)
+async def ai_video_usage(request: Request):
+    return await ai_video_service.usage(request)
+
+
+@router.post("/api/ai-video/jobs/{job_id}/retry")
+async def ai_video_retry(job_id: str, request: Request):
+    return await ai_video_service.retry(job_id, request)
+
+
+@router.post("/api/ai-video/webhook/google-veo")
+async def ai_video_google_veo_webhook(request: Request):
+    return await ai_video_service.webhook(request)
+
+
+@router.get("/api/config")
+async def get_frontend_config():
+    # Compatibility endpoint for frontend upload mode toggle.
+    disable_youtube_url = is_truthy(os.environ.get("DISABLE_YOUTUBE_URL", "false"))
+    return {"youtubeUrlEnabled": not disable_youtube_url}
+
+
+@router.get("/api/storage/usage")
+async def get_storage_usage_compat():
+    # Compatibility endpoint for older frontend bundles.
+    output_dir = settings.output_dir
+    total_bytes = 0
+    total_files = 0
+    total_dirs = 0
+
+    for root, dirs, files in os.walk(output_dir):
+        total_dirs += len(dirs)
+        for name in files:
+            path = os.path.join(root, name)
+            try:
+                total_bytes += os.path.getsize(path)
+                total_files += 1
+            except OSError:
+                continue
+
+    deleted_markers = len(glob.glob(os.path.join(output_dir, "external_deleted", "*.deleted")))
+    return {
+        "output_dir": output_dir,
+        "total_bytes": total_bytes,
+        "total_files": total_files,
+        "total_dirs": total_dirs,
+        "deleted_markers": deleted_markers,
+        "updated_at": _now_iso(),
+    }

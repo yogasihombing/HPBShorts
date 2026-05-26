@@ -3,14 +3,14 @@ import { X, Sparkles, Loader2, Maximize, MoveVertical, Zap } from 'lucide-react'
 import RemotionPreview from './RemotionPreview';
 
 const ENTRANCE_OPTIONS = [
-    { value: 'spring', label: 'Bounce' },
-    { value: 'fade', label: 'Fade' },
-    { value: 'slide-up', label: 'Slide Up' },
-    { value: 'none', label: 'None' },
+    { value: 'spring', label: 'Memantul' },
+    { value: 'fade', label: 'Memudar' },
+    { value: 'slide-up', label: 'Geser Naik' },
+    { value: 'none', label: 'Tanpa Efek' },
 ];
 
 export default function HookModal({ isOpen, onClose, onGenerate, isProcessing, videoUrl, initialText, durationInSeconds, existingSubtitles }) {
-    const [text, setText] = useState(initialText || 'POV: You are using the viral hook feature');
+    const [text, setText] = useState(initialText || 'POV: Kamu sedang memakai fitur hook viral');
     const [position, setPosition] = useState('top');
     const [size, setSize] = useState('M');
     const [entranceAnimation, setEntranceAnimation] = useState('spring');
@@ -20,7 +20,7 @@ export default function HookModal({ isOpen, onClose, onGenerate, isProcessing, v
 
     // Build hook config for Remotion preview
     const hookConfig = {
-        text: text || 'Enter your text...',
+        text: text || 'Masukkan teks Anda...',
         position,
         size,
         entranceAnimation,
@@ -82,7 +82,7 @@ export default function HookModal({ isOpen, onClose, onGenerate, isProcessing, v
                                         paddingRight: '12px'
                                     }}
                                 >
-                                    {text || "Enter your text..."}
+                                    {text || "Masukkan teks Anda..."}
                                 </div>
                             </div>
                         </>
@@ -92,26 +92,26 @@ export default function HookModal({ isOpen, onClose, onGenerate, isProcessing, v
                 {/* Right: Controls */}
                 <div className="w-full md:w-80 flex flex-col">
                     <h3 className="text-xl font-bold text-white mb-6 flex items-center gap-2">
-                        <Sparkles className="text-yellow-400" /> Viral Hook
+                        <Sparkles className="text-yellow-400" /> Hook Viral
                     </h3>
 
                     <div className="space-y-6 flex-1 overflow-y-auto custom-scrollbar pr-2">
                         {/* Text Input */}
                         <div>
-                            <label className="text-xs font-bold text-zinc-400 uppercase tracking-wider mb-3 block">Text</label>
+                            <label className="text-xs font-bold text-zinc-400 uppercase tracking-wider mb-3 block">Teks</label>
                             <textarea
                                 value={text}
                                 onChange={(e) => setText(e.target.value)}
                                 rows={4}
                                 className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-white placeholder-zinc-600 focus:outline-none focus:border-yellow-500/50 resize-none font-serif"
-                                placeholder="Enter text that will stop the scroll..."
+                                placeholder="Masukkan teks yang bikin orang berhenti scroll..."
                             />
                         </div>
 
                         {/* Position Control */}
                         <div>
                             <label className="text-xs font-bold text-zinc-400 uppercase tracking-wider mb-3 flex items-center gap-2">
-                                <MoveVertical size={12} /> Position
+                                <MoveVertical size={12} /> Posisi
                             </label>
                             <div className="grid grid-cols-3 gap-2">
                                 {['top', 'center', 'bottom'].map((pos) => (
@@ -132,7 +132,7 @@ export default function HookModal({ isOpen, onClose, onGenerate, isProcessing, v
                         {/* Size Control */}
                         <div>
                             <label className="text-xs font-bold text-zinc-400 uppercase tracking-wider mb-3 flex items-center gap-2">
-                                <Maximize size={12} /> Size
+                                <Maximize size={12} /> Ukuran
                             </label>
                             <div className="grid grid-cols-3 gap-2">
                                 {['S', 'M', 'L'].map((sz) => (
@@ -144,7 +144,7 @@ export default function HookModal({ isOpen, onClose, onGenerate, isProcessing, v
                                             : 'bg-white/5 text-zinc-400 border-white/5 hover:bg-white/10'
                                             }`}
                                     >
-                                        {sz === 'S' ? 'Small' : sz === 'M' ? 'Medium' : 'Large'}
+                                        {sz === 'S' ? 'Kecil' : sz === 'M' ? 'Sedang' : 'Besar'}
                                     </button>
                                 ))}
                             </div>
@@ -153,7 +153,7 @@ export default function HookModal({ isOpen, onClose, onGenerate, isProcessing, v
                         {/* Entrance Animation (new) */}
                         <div>
                             <label className="text-xs font-bold text-zinc-400 uppercase tracking-wider mb-3 flex items-center gap-2">
-                                <Zap size={12} /> Entrance
+                                <Zap size={12} /> Animasi Masuk
                             </label>
                             <div className="grid grid-cols-2 gap-2">
                                 {ENTRANCE_OPTIONS.map((opt) => (
@@ -173,7 +173,7 @@ export default function HookModal({ isOpen, onClose, onGenerate, isProcessing, v
 
                         {/* Display Duration (new) */}
                         <div>
-                            <label className="text-xs font-bold text-zinc-400 uppercase tracking-wider mb-2 block">Duration: {displayDuration}s</label>
+                            <label className="text-xs font-bold text-zinc-400 uppercase tracking-wider mb-2 block">Durasi: {displayDuration}s</label>
                             <input
                                 type="range"
                                 min="2"
@@ -189,7 +189,7 @@ export default function HookModal({ isOpen, onClose, onGenerate, isProcessing, v
                         </div>
 
                         <div className="p-3 bg-white/5 rounded-lg border border-white/5 text-[11px] text-zinc-400">
-                            <strong>Tip:</strong> Keep it short and punchy. Using "POV:" or specific questions works best for retention.
+                            <strong>Tips:</strong> Buat singkat dan kuat. Pakai "POV:" atau pertanyaan spesifik agar retensi lebih tinggi.
                         </div>
                     </div>
 
@@ -203,7 +203,7 @@ export default function HookModal({ isOpen, onClose, onGenerate, isProcessing, v
                         className="w-full py-4 mt-4 bg-gradient-to-r from-yellow-500 to-amber-600 hover:from-yellow-400 hover:to-amber-500 text-black font-bold rounded-xl shadow-lg shadow-amber-500/20 transition-all active:scale-[0.98] flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
                     >
                         {isProcessing ? <Loader2 size={20} className="animate-spin" /> : <Sparkles size={20} />}
-                        {isProcessing ? 'Generating...' : 'Add Hook'}
+                        {isProcessing ? 'Membuat...' : 'Tambahkan Hook'}
                     </button>
                 </div>
             </div>
