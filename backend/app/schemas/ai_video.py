@@ -121,3 +121,83 @@ class AiVideoWebhookResponse(BaseModel):
     ok: bool
     received: bool
     event: Optional[str] = None
+
+
+# Observability Metrics Schemas
+class StageMetric(BaseModel):
+    stage: str
+    success: int
+    failed: int
+    success_rate: float
+    avg_duration_ms: Optional[float] = None
+
+
+class FailureReason(BaseModel):
+    reason: str
+    count: int
+
+
+class ProviderUsage(BaseModel):
+    provider: str
+    success: int
+    failed: int
+    total: int
+    fallback_count: int
+    success_rate: float
+
+
+class QualityGateCheck(BaseModel):
+    check_id: str
+    count: int
+
+
+class QualityGateBlockedReason(BaseModel):
+    reason: str
+    count: int
+
+
+class QualityGateMetrics(BaseModel):
+    passed: int
+    warning: int
+    blocked: int
+    top_failed_checks: List[QualityGateCheck]
+    blocked_reason_leaderboard: List[QualityGateBlockedReason]
+
+
+class PlatformMetric(BaseModel):
+    platform: str
+    published: int
+    scheduled: int
+    blocked: int
+    failed: int
+    already_published: int = 0
+
+
+class SummaryMetrics(BaseModel):
+    total_jobs: int
+    success_jobs: int
+    failed_jobs: int
+    partial_jobs: int
+    success_rate: float
+    total_clips: int
+    published_clips: int
+    blocked_publish: int
+    warning_publish: int
+
+
+class ObservabilityMetricsResponse(BaseModel):
+    window: str
+    generated_at: str
+    summary: SummaryMetrics
+    stage_metrics: List[StageMetric]
+    failure_reasons: List[FailureReason]
+    provider_usage: List[ProviderUsage]
+    quality_gate: QualityGateMetrics
+    platform_metrics: List[PlatformMetric]
+    recent_jobs: Optional[List[Dict[str, Any]]] = None
+
+
+class HealthResponse(BaseModel):
+    status: str
+    generated_at: str
+    checks: Dict[str, bool]

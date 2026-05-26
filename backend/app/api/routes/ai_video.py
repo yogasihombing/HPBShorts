@@ -9,9 +9,13 @@ from ...schemas.ai_video import (
     AiVideoHistoryResponse,
     AiVideoStatusResponse,
     AiVideoUsageResponse,
+    ObservabilityMetricsResponse,
+    HealthResponse,
 )
 from ...services import ai_video_service
+from ...services.observability_metrics import get_observability_metrics_service
 from ...core.config import get_settings, is_truthy
+from ...core.security import require_admin
 
 router = APIRouter(tags=["ai-video"])
 settings = get_settings()
@@ -49,6 +53,25 @@ async def ai_video_retry(job_id: str, request: Request):
 @router.post("/api/ai-video/webhook/google-veo")
 async def ai_video_google_veo_webhook(request: Request):
     return await ai_video_service.webhook(request)
+
+
+@router.get("/api/ops/metrics", response_model=ObservabilityMetricsResponse)
+async def get_observability_metrics(
+    request: Request,
+    window: str = "7d",
+    limit: int = 100,
+    include_jobs: bool = False
+):
+    require_admin(request)
+    service = get_observability_metrics_service()
+    return service.get_metrics(window=window, limit=limit, include_jobs=include_jobs)
+
+
+@router.get("/api/ops/health", response_model=HealthResponse)
+async def get_ops_health(request: Request):
+    require_admin(request)
+    service = get_observability_metrics_service()
+    return service.get_health()
 
 
 @router.get("/api/config")
