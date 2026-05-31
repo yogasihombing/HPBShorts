@@ -170,6 +170,32 @@ Catatan:
 - Tidak ada Gemini call otomatis.
 - `preview` hanya bisa dijalankan setelah final clip tersedia.
 
+## AutoShorts Bridge Phase 5 (Candidate Artifact Status + Inline Preview)
+Phase 5 menambah status read-only per candidate:
+
+- `GET /api/autoshorts/candidate-artifacts?video_path=...&clip_id=...`
+
+Response berisi status:
+- `raw_clip`
+- `final_clip`
+- `preview_image`
+
+Jika file belum ada, backend mengembalikan `exists=false` (tidak error 500).
+
+Untuk preview image, backend menyediakan URL read-only:
+- `GET /api/autoshorts/preview-image?video_path=...&clip_id=...`
+
+UI Agent AI:
+- tombol `Refresh Candidate Artifacts`
+- status artifact + ukuran file
+- inline render preview image jika tersedia
+- fallback ke path copyable jika image belum ada
+
+Catatan:
+- tetap read-only untuk pengecekan status
+- tidak ada publish
+- tidak ada Upload-Post call
+
 ## Jalankan CLI Manual (Aman)
 ```bash
 cd external/skill-autoshorts

@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 import json
+from urllib.parse import quote
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
@@ -485,6 +486,19 @@ def _candidate_paths(output_dir: Path, slug: str, clip_id: Any) -> Dict[str, Pat
     }
 
 
+def _file_meta(path: Path, url: str | None = None) -> Dict[str, Any]:
+    exists = path.exists() and path.is_file()
+    size_mb = round((path.stat().st_size / 1_000_000), 3) if exists else 0
+    payload: Dict[str, Any] = {
+        "exists": exists,
+        "path": str(path),
+        "size_mb": size_mb,
+    }
+    if url:
+        payload["url"] = url if exists else None
+    return payload
+
+
 def read_autoshorts_clip_candidate(video_path: str, clip_id: Any) -> Dict[str, Any]:
     if clip_id is None or str(clip_id).strip() == "":
         raise ValueError("clip_id_required")
@@ -624,6 +638,54 @@ def run_autoshorts_preview(video_path: str, clip_id: Any) -> Dict[str, Any]:
             {"type": "final_clip", "path": str(paths["final_clip"]), "exists": paths["final_clip"].exists()},
             {"type": "preview_image", "path": str(paths["preview_image"]), "exists": paths["preview_image"].exists()},
         ],
+    }
+
+
+def get_autoshorts_candidate_artifacts(video_path: str, clip_id: Any) -> Dict[str, Any]:
+    candidate_info = read_autoshorts_clip_candidate(video_path, clip_id)
+    slug = candidate_info["slug"]
+    candidate = candidate_info["candidate"]
+    status = get_autoshorts_status()
+    skill_root = Path(status["skill_path"])
+    output_dir = _resolve_output_folder(skill_root)
+    paths = _candidate_paths(output_dir, slug, candidate["id"])
+    preview_url = f"/api/autoshorts/preview-image?video_path={quote(str(video_path), safe='')}&clip_id={quote(str(candidate['id']), safe='')}"
+    warnings: List[str] = []
+    if not paths["raw_clip"].exists():
+        warnings.append("raw_clip_missing")
+    if not paths["final_clip"].exists():
+        warnings.append("final_clip_missing")
+    if not paths["preview_image"].exists():
+        warnings.append("preview_image_missing")
+    return {
+        "ok": True,
+        "clip_id": candidate["id"],
+        "video_path": candidate_info["video_path"],
+        "slug": slug,
+        "artifacts": {
+            "raw_clip": _file_meta(paths["raw_clip"]),
+            "final_clip": _file_meta(paths["final_clip"]),
+            "preview_image": _file_meta(paths["preview_image"], url=preview_url),
+        },
+        "warnings": warnings,
+    }
+
+
+def read_autoshorts_preview_image(video_path: str, clip_id: Any) -> Dict[str, Any]:
+    data = get_autoshorts_candidate_artifacts(video_path, clip_id)
+    preview = data["artifacts"]["preview_image"]
+    if not preview.get("exists"):
+        return {
+            "ok": False,
+            "reason": "preview_image_not_found",
+            "clip_id": data["clip_id"],
+            "path": preview.get("path"),
+        }
+    return {
+        "ok": True,
+        "clip_id": data["clip_id"],
+        "path": preview.get("path"),
+        "content_type": "image/png",
     }
 
 

@@ -3,6 +3,7 @@ import os
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse
 
 from ...schemas.ai_video import (
     AiVideoGenerateRequest,
@@ -14,8 +15,10 @@ from ...schemas.ai_video import (
 )
 from ...services import ai_video_service
 from ...services.autoshorts_skill_adapter import (
+    get_autoshorts_candidate_artifacts,
     get_autoshorts_status,
     list_autoshorts_artifacts,
+    read_autoshorts_preview_image,
     read_autoshorts_clips,
     read_autoshorts_transcript,
     import_video_to_autoshorts_input,
@@ -264,6 +267,27 @@ async def autoshorts_clips(video_path: str, limit: int = 20):
         if str(exc) == "skill_not_installed":
             raise HTTPException(status_code=422, detail="autoshorts skill not installed")
         raise HTTPException(status_code=404, detail="video_path tidak ditemukan")
+
+
+@router.get("/api/autoshorts/candidate-artifacts")
+async def autoshorts_candidate_artifacts(video_path: str, clip_id: str):
+    try:
+        return get_autoshorts_candidate_artifacts(video_path=video_path, clip_id=clip_id)
+    except (ValueError, PermissionError, FileNotFoundError, RuntimeError, TimeoutError) as exc:
+        raise _map_autoshorts_candidate_error(exc)
+
+
+@router.get("/api/autoshorts/preview-image")
+async def autoshorts_preview_image(video_path: str, clip_id: str):
+    try:
+        preview = read_autoshorts_preview_image(video_path=video_path, clip_id=clip_id)
+        if not preview.get("ok"):
+            raise HTTPException(status_code=404, detail="preview image not found")
+        return FileResponse(path=preview["path"], media_type=preview.get("content_type") or "image/png")
+    except HTTPException:
+        raise
+    except (ValueError, PermissionError, FileNotFoundError, RuntimeError, TimeoutError) as exc:
+        raise _map_autoshorts_candidate_error(exc)
 
 
 def _extract_candidate_body(payload: dict) -> tuple[str, str]:

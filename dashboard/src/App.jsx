@@ -261,6 +261,7 @@ function App() {
   const [autoshortsClipCandidates, setAutoshortsClipCandidates] = useState(null);
   const [autoshortsSelectedCandidate, setAutoshortsSelectedCandidate] = useState(null);
   const [autoshortsCandidateActionResult, setAutoshortsCandidateActionResult] = useState(null);
+  const [autoshortsCandidateArtifacts, setAutoshortsCandidateArtifacts] = useState(null);
   const [selectedResultClips, setSelectedResultClips] = useState({});
   const [batchActionLoading, setBatchActionLoading] = useState(false);
   const [batchActionMessage, setBatchActionMessage] = useState('');
@@ -422,6 +423,35 @@ function App() {
       setAutoshortsCandidateActionResult(data);
     } catch (e) {
       setAutoshortsError(e.message || `gagal ${action} candidate`);
+    } finally {
+      setAutoshortsLoading(false);
+    }
+  };
+
+  const refreshCandidateArtifacts = async () => {
+    if (!autoshortsSelectedVideo) {
+      setAutoshortsError('Pilih video input terlebih dahulu.');
+      return;
+    }
+    const selectedId = autoshortsSelectedCandidate?.id;
+    if (!selectedId) {
+      setAutoshortsError('Pilih candidate clip terlebih dahulu.');
+      return;
+    }
+    setAutoshortsLoading(true);
+    setAutoshortsError('');
+    try {
+      const res = await fetch(
+        getApiUrl(`/api/autoshorts/candidate-artifacts?video_path=${encodeURIComponent(autoshortsSelectedVideo)}&clip_id=${encodeURIComponent(selectedId)}`)
+      );
+      if (!res.ok) {
+        const err = await res.json().catch(async () => ({ detail: await res.text() }));
+        throw new Error(err?.detail || 'gagal membaca candidate artifacts');
+      }
+      const data = await res.json();
+      setAutoshortsCandidateArtifacts(data);
+    } catch (e) {
+      setAutoshortsError(e.message || 'gagal membaca candidate artifacts');
     } finally {
       setAutoshortsLoading(false);
     }
@@ -1679,7 +1709,10 @@ function App() {
                                 <div className="text-zinc-300">Score: {clip.viral_score ?? '-'}</div>
                                 <div className="text-zinc-400">Reason: {clip.reason || '-'}</div>
                                 <button
-                                  onClick={() => setAutoshortsSelectedCandidate(clip)}
+                                  onClick={() => {
+                                    setAutoshortsSelectedCandidate(clip);
+                                    setAutoshortsCandidateArtifacts(null);
+                                  }}
                                   className="mt-1 px-2 py-1 text-[10px] rounded border border-cyan-500/30 text-cyan-300 hover:bg-cyan-500/10"
                                 >
                                   Select Candidate
@@ -1702,6 +1735,9 @@ function App() {
                           <div>Reason: {autoshortsSelectedCandidate.reason || '-'}</div>
                         </div>
                         <div className="flex flex-wrap gap-2">
+                          <button onClick={refreshCandidateArtifacts} className="px-3 py-1.5 text-xs rounded border border-cyan-500/30 text-cyan-300 hover:bg-cyan-500/10">
+                            Refresh Candidate Artifacts
+                          </button>
                           <button onClick={() => runAutoshortsCandidateAction('extract')} className="px-3 py-1.5 text-xs rounded border border-blue-500/30 text-blue-300 hover:bg-blue-500/10">
                             Extract Candidate
                           </button>
@@ -1712,6 +1748,41 @@ function App() {
                             Generate Preview Frame
                           </button>
                         </div>
+                      </div>
+                    )}
+                    {autoshortsCandidateArtifacts && (
+                      <div className="rounded-lg border border-white/10 p-2 space-y-2">
+                        <p className="text-xs text-zinc-300">Candidate Artifact Status</p>
+                        {(autoshortsCandidateArtifacts?.warnings || []).length > 0 && (
+                          <p className="text-xs text-amber-300">Warnings: {(autoshortsCandidateArtifacts.warnings || []).join(', ')}</p>
+                        )}
+                        <div className="space-y-1">
+                          {['raw_clip', 'final_clip', 'preview_image'].map((key) => {
+                            const item = autoshortsCandidateArtifacts?.artifacts?.[key] || {};
+                            return (
+                              <div key={key} className="text-[11px] text-zinc-400 border border-white/5 rounded px-2 py-1 flex items-center justify-between gap-2">
+                                <span className="truncate">
+                                  {key}: {item.exists ? 'exists' : 'missing'} • {item.size_mb ?? 0} MB • {item.path || '-'}
+                                </span>
+                                {item.path && (
+                                  <button onClick={() => navigator.clipboard.writeText(item.path)} className="text-zinc-500 hover:text-white shrink-0" title="Copy path">
+                                    <Copy size={12} />
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                        {autoshortsCandidateArtifacts?.artifacts?.preview_image?.url && autoshortsCandidateArtifacts?.artifacts?.preview_image?.exists && (
+                          <div className="space-y-1">
+                            <p className="text-xs text-zinc-400">Inline Preview</p>
+                            <img
+                              src={getApiUrl(autoshortsCandidateArtifacts.artifacts.preview_image.url)}
+                              alt="AutoShorts preview"
+                              className="max-h-56 rounded border border-white/10"
+                            />
+                          </div>
+                        )}
                       </div>
                     )}
                     {autoshortsCandidateActionResult && (
