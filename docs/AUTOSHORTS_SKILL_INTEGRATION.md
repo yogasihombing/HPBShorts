@@ -79,6 +79,38 @@ curl -X POST http://localhost:8000/api/autoshorts/import-video \
   -d '{"source_path":"/absolute/path/video.mp4","overwrite":false}'
 ```
 
+## AutoShorts Bridge Phase 2 (Safe Run)
+Phase 2 menambah workflow aman dari UI Agent AI untuk menjalankan command berikut:
+- `pick` (dry-run default)
+- `list-processed` (dry-run default)
+- `transcribe` (manual click, butuh video terpilih)
+- `analyze` (manual click, butuh video terpilih)
+
+Catatan penting:
+- Tidak ada tombol extract/hook/preview/publish di phase ini.
+- Publish tetap disabled default (`AUTOSHORTS_ALLOW_PUBLISH=false`).
+- `analyze` dapat memanggil Gemini jika env skill sudah dikonfigurasi.
+
+Payload endpoint tetap backward-compatible:
+```json
+{
+  "command": "transcribe",
+  "args": { "video_path": "/abs/path/di/external/skill-autoshorts/input/video.mp4" },
+  "dry_run": false
+}
+```
+
+Validasi keamanan:
+- `video_path` wajib untuk `transcribe`/`analyze`.
+- `video_path` harus file yang berada di folder input skill.
+- output command disanitasi agar token/key tidak terekspos.
+
+Artifact yang dideteksi setelah command:
+- `output/<slug>/transcript.json`
+- `output/<slug>/clips.json`
+
+`<slug>` berasal dari nama file video tanpa ekstensi (spasi diganti `_`).
+
 ## Jalankan CLI Manual (Aman)
 ```bash
 cd external/skill-autoshorts

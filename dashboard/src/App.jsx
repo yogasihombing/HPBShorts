@@ -254,6 +254,8 @@ function App() {
   const [autoshortsLocalPath, setAutoshortsLocalPath] = useState('');
   const [autoshortsOverwrite, setAutoshortsOverwrite] = useState(false);
   const [autoshortsInputVideos, setAutoshortsInputVideos] = useState([]);
+  const [autoshortsSelectedVideo, setAutoshortsSelectedVideo] = useState('');
+  const [autoshortsRunResult, setAutoshortsRunResult] = useState(null);
   const [selectedResultClips, setSelectedResultClips] = useState({});
   const [batchActionLoading, setBatchActionLoading] = useState(false);
   const [batchActionMessage, setBatchActionMessage] = useState('');
@@ -326,27 +328,30 @@ function App() {
     }
   };
 
-  const runAutoshortsSafeCommand = async (command) => {
+  const runAutoshortsSafeCommand = async ({ command, dryRun = true, requireVideo = false }) => {
+    const args = {};
+    if (requireVideo) {
+      if (!autoshortsSelectedVideo) {
+        setAutoshortsError('Pilih video input terlebih dahulu.');
+        return;
+      }
+      args.video_path = autoshortsSelectedVideo;
+    }
     setAutoshortsLoading(true);
     setAutoshortsError('');
+    setAutoshortsRunResult(null);
     try {
       const res = await fetch(getApiUrl('/api/autoshorts/run'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ command, args: {}, dry_run: true }),
+        body: JSON.stringify({ command, args, dry_run: dryRun }),
       });
       if (!res.ok) {
-        const err = await res.text();
-        throw new Error(err);
+        const err = await res.json().catch(async () => ({ detail: await res.text() }));
+        throw new Error(err?.detail || 'gagal menjalankan command');
       }
       const data = await res.json();
-      setAutoshortsPreflight({
-        ok: !!data.ok,
-        checks: { dry_run: true },
-        missing_env: autoshortsStatus?.missing_env || [],
-        safe_to_run: autoshortsStatus?.safe_to_run || false,
-        command_preview: data.command,
-      });
+      setAutoshortsRunResult(data);
     } catch (e) {
       setAutoshortsError(e.message || 'gagal menjalankan command');
     } finally {
@@ -1455,6 +1460,9 @@ function App() {
                     <p className="text-xs text-zinc-400">
                       Skill ini mengasumsikan video sudah vertical 9:16 dan tidak membakar subtitle.
                     </p>
+                    <p className="text-xs text-amber-300">
+                      Analyze may call Gemini if configured. Publish is still disabled.
+                    </p>
                     <div className="flex flex-wrap gap-2">
                       <button onClick={fetchAutoshortsStatus} className="px-3 py-1.5 text-xs rounded border border-white/15 text-zinc-200 hover:bg-white/5">
                         Check Skill Status
@@ -1465,11 +1473,17 @@ function App() {
                       <button onClick={() => navigator.clipboard.writeText('external/skill-autoshorts')} className="px-3 py-1.5 text-xs rounded border border-white/15 text-zinc-200 hover:bg-white/5">
                         Copy Local Path
                       </button>
-                      <button onClick={() => runAutoshortsSafeCommand('pick')} className="px-3 py-1.5 text-xs rounded border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/10">
-                        Dry-run pick
+                      <button onClick={() => runAutoshortsSafeCommand({ command: 'pick', dryRun: true })} className="px-3 py-1.5 text-xs rounded border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/10">
+                        Run Pick
                       </button>
-                      <button onClick={() => runAutoshortsSafeCommand('list-processed')} className="px-3 py-1.5 text-xs rounded border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/10">
-                        Dry-run list-processed
+                      <button onClick={() => runAutoshortsSafeCommand({ command: 'list-processed', dryRun: true })} className="px-3 py-1.5 text-xs rounded border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/10">
+                        Run List Processed
+                      </button>
+                      <button onClick={() => runAutoshortsSafeCommand({ command: 'transcribe', dryRun: false, requireVideo: true })} className="px-3 py-1.5 text-xs rounded border border-blue-500/30 text-blue-300 hover:bg-blue-500/10">
+                        Transcribe Selected
+                      </button>
+                      <button onClick={() => runAutoshortsSafeCommand({ command: 'analyze', dryRun: false, requireVideo: true })} className="px-3 py-1.5 text-xs rounded border border-purple-500/30 text-purple-300 hover:bg-purple-500/10">
+                        Analyze Selected
                       </button>
                       <button onClick={fetchAutoshortsInputVideos} className="px-3 py-1.5 text-xs rounded border border-white/15 text-zinc-200 hover:bg-white/5">
                         Refresh Input Videos
@@ -1515,6 +1529,16 @@ function App() {
                     {autoshortsInputVideos.length > 0 && (
                       <div className="rounded-lg border border-white/10 p-2">
                         <p className="text-xs text-zinc-400 mb-2">Input videos ({autoshortsInputVideos.length})</p>
+                        <select
+                          value={autoshortsSelectedVideo}
+                          onChange={(e) => setAutoshortsSelectedVideo(e.target.value)}
+                          className="w-full mb-2 bg-black/40 border border-white/10 rounded px-2 py-1.5 text-xs text-white"
+                        >
+                          <option value="">Pilih 1 video untuk transcribe/analyze</option>
+                          {autoshortsInputVideos.map((v) => (
+                            <option key={v.path} value={v.path}>{v.name}</option>
+                          ))}
+                        </select>
                         <div className="space-y-1 max-h-40 overflow-y-auto custom-scrollbar">
                           {autoshortsInputVideos.slice(0, 20).map((v) => (
                             <div key={v.path} className="text-[11px] text-zinc-400 border border-white/5 rounded px-2 py-1">
@@ -1525,6 +1549,18 @@ function App() {
                             </div>
                           ))}
                         </div>
+                      </div>
+                    )}
+                    {autoshortsRunResult && (
+                      <div className="rounded-lg border border-white/10 p-2 space-y-2">
+                        <p className="text-xs text-zinc-300">Command Result</p>
+                        <pre className="text-[11px] text-zinc-400 bg-black/30 border border-white/10 rounded p-2 overflow-x-auto">{JSON.stringify({
+                          ok: autoshortsRunResult?.ok,
+                          command: autoshortsRunResult?.command,
+                          artifacts: autoshortsRunResult?.artifacts || [],
+                          stdout: autoshortsRunResult?.stdout || '',
+                          stderr: autoshortsRunResult?.stderr || '',
+                        }, null, 2)}</pre>
                       </div>
                     )}
                   </div>

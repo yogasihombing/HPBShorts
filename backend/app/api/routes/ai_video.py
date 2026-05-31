@@ -146,15 +146,26 @@ async def autoshorts_run(request: Request):
     try:
         result = run_autoshorts_command(command=cmd, args=args, dry_run=dry_run)
         return result
-    except ValueError:
+    except ValueError as exc:
+        detail = str(exc)
+        if detail == "video_path_required":
+            raise HTTPException(status_code=422, detail="video_path wajib diisi untuk command ini")
+        if detail == "unsupported_extension":
+            raise HTTPException(status_code=400, detail="unsupported file extension")
         raise HTTPException(status_code=400, detail="invalid command")
     except PermissionError as exc:
         detail = str(exc)
         if detail == "publish_blocked":
             raise HTTPException(status_code=403, detail="publish command blocked by AUTOSHORTS_ALLOW_PUBLISH=false")
+        if detail == "video_outside_input_folder":
+            raise HTTPException(status_code=403, detail="video_path harus berada di folder input autoshorts")
         raise HTTPException(status_code=403, detail="command not allowed in safe mode")
-    except FileNotFoundError:
+    except FileNotFoundError as exc:
+        if str(exc) == "video_path_not_found":
+            raise HTTPException(status_code=404, detail="video_path tidak ditemukan")
         raise HTTPException(status_code=422, detail="autoshorts skill not installed")
+    except TimeoutError:
+        raise HTTPException(status_code=408, detail="autoshorts command timeout")
     except RuntimeError as exc:
         msg = str(exc)
         if msg == "skill_env_missing":

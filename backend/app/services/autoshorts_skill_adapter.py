@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 
-SAFE_COMMANDS = {"pick", "list-processed"}
+SAFE_COMMANDS = {"pick", "list-processed", "transcribe", "analyze"}
 SUPPORTED_VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv", ".m4v", ".webm"}
 KNOWN_COMMANDS = [
     "pick",
@@ -68,6 +68,36 @@ def _resolve_input_folder(skill_root: Path) -> Path:
             candidate = (skill_root / candidate).resolve()
         return candidate
     return skill_root / "input"
+
+
+def _resolve_output_folder(skill_root: Path) -> Path:
+    env_values = _read_skill_env_file(skill_root / ".env")
+    raw = env_values.get("OUTPUT_FOLDER")
+    if raw:
+        candidate = Path(raw).expanduser()
+        if not candidate.is_absolute():
+            candidate = (skill_root / candidate).resolve()
+        return candidate
+    return skill_root / "output"
+
+
+def _normalize_video_slug(path: Path) -> str:
+    return path.stem.replace(" ", "_")
+
+
+def _resolve_video_path_for_command(args: Dict[str, Any], input_dir: Path) -> Path:
+    raw = str((args or {}).get("video_path") or "").strip()
+    if not raw:
+        raise ValueError("video_path_required")
+    src = Path(raw).expanduser().resolve()
+    if not src.exists() or not src.is_file():
+        raise FileNotFoundError("video_path_not_found")
+    if src.suffix.lower() not in SUPPORTED_VIDEO_EXTENSIONS:
+        raise ValueError("unsupported_extension")
+    input_root = input_dir.resolve()
+    if not str(src).startswith(str(input_root) + os.sep) and str(src) != str(input_root):
+        raise PermissionError("video_outside_input_folder")
+    return src
 
 
 def _probe_video_metadata(path: Path) -> Dict[str, Any]:
@@ -307,39 +337,57 @@ def run_autoshorts_command(command: str, args: Dict[str, Any] | None = None, dry
         raise RuntimeError("skill_env_missing")
 
     skill_root = Path(status["skill_path"])
+    input_dir = _resolve_input_folder(skill_root)
+    output_dir = _resolve_output_folder(skill_root)
     python_exec, _venv = _resolve_python_exec(skill_root)
     if not python_exec:
         raise RuntimeError("python_not_found")
 
     command_line: List[str] = [str(python_exec), str(skill_root / "autoshorts.py"), cmd]
-    # conservative arg encoding: only allow --key value pairs from scalar values.
-    for key, value in sorted(args.items()):
-        safe_key = re.sub(r"[^a-zA-Z0-9_\-]", "", str(key))
-        if not safe_key:
-            continue
-        if isinstance(value, bool):
-            if value:
-                command_line.append(f"--{safe_key}")
-        else:
-            command_line.extend([f"--{safe_key}", str(value)])
+    selected_video: Path | None = None
+    if cmd in {"transcribe", "analyze"}:
+        selected_video = _resolve_video_path_for_command(args, input_dir)
+        command_line.append(str(selected_video))
 
     if dry_run:
-        return {"ok": True, "dry_run": True, "command": command_line, "stdout": "", "stderr": ""}
+        artifacts: List[str] = []
+        if selected_video is not None:
+            slug = _normalize_video_slug(selected_video)
+            if cmd == "transcribe":
+                artifacts.append(str((output_dir / slug / "transcript.json").resolve()))
+            if cmd == "analyze":
+                artifacts.append(str((output_dir / slug / "clips.json").resolve()))
+        return {"ok": True, "dry_run": True, "command": cmd, "stdout": "", "stderr": "", "artifacts": artifacts, "argv": command_line}
 
     timeout_sec = _get_int("AUTOSHORTS_TIMEOUT_SEC", 120)
-    proc = subprocess.run(
-        command_line,
-        cwd=str(skill_root),
-        capture_output=True,
-        text=True,
-        timeout=timeout_sec,
-        env={**os.environ},
-    )
+    try:
+        proc = subprocess.run(
+            command_line,
+            cwd=str(skill_root),
+            capture_output=True,
+            text=True,
+            timeout=timeout_sec,
+            env={**os.environ},
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise TimeoutError(f"command_timeout:{timeout_sec}") from exc
+
+    artifacts: List[str] = []
+    if selected_video is not None:
+        slug = _normalize_video_slug(selected_video)
+        transcript = (output_dir / slug / "transcript.json").resolve()
+        clips = (output_dir / slug / "clips.json").resolve()
+        if transcript.exists():
+            artifacts.append(str(transcript))
+        if clips.exists():
+            artifacts.append(str(clips))
     return {
         "ok": proc.returncode == 0,
         "dry_run": False,
-        "command": command_line,
+        "command": cmd,
+        "argv": command_line,
         "returncode": proc.returncode,
         "stdout": sanitize_autoshorts_output(proc.stdout),
         "stderr": sanitize_autoshorts_output(proc.stderr),
+        "artifacts": artifacts,
     }
