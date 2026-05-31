@@ -708,6 +708,18 @@ def get_autoshorts_publish_plan_file(video_path: str) -> str:
     return str((output_dir / slug / "publish_plan.json").resolve())
 
 
+def get_autoshorts_review_bundle_dir(video_path: str) -> str:
+    status = get_autoshorts_status()
+    if not status["installed"]:
+        raise FileNotFoundError("skill_not_installed")
+    skill_root = Path(status["skill_path"])
+    input_dir = _resolve_input_folder(skill_root)
+    output_dir = _resolve_output_folder(skill_root)
+    src = _resolve_video_path(video_path, input_dir)
+    slug = _normalize_video_slug(src)
+    return str((output_dir / slug / "review_bundle").resolve())
+
+
 def _load_publish_plan(path: Path, video_path: str) -> Dict[str, Any]:
     if not path.exists():
         return {
@@ -816,6 +828,49 @@ def read_autoshorts_publish_plan(video_path: str) -> Dict[str, Any]:
     return {"ok": True, **payload, "plan_file": str(path)}
 
 
+def read_autoshorts_review_bundle_manifest(video_path: str) -> Dict[str, Any]:
+    status = get_autoshorts_status()
+    if not status["installed"]:
+        raise FileNotFoundError("skill_not_installed")
+    skill_root = Path(status["skill_path"])
+    input_dir = _resolve_input_folder(skill_root)
+    src = _resolve_video_path(video_path, input_dir)
+    bundle_dir = Path(get_autoshorts_review_bundle_dir(str(src)))
+    manifest_path = (bundle_dir / "manifest.json").resolve()
+    if not manifest_path.exists():
+        return {
+            "ok": False,
+            "video": str(src),
+            "bundle_dir": str(bundle_dir),
+            "manifest_path": str(manifest_path),
+            "reason": "bundle_manifest_not_found",
+            "files": [],
+            "warnings": ["bundle_not_exported"],
+        }
+    try:
+        payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except Exception:
+        return {
+            "ok": False,
+            "video": str(src),
+            "bundle_dir": str(bundle_dir),
+            "manifest_path": str(manifest_path),
+            "reason": "bundle_manifest_malformed_json",
+            "files": [],
+            "warnings": ["bundle_manifest_invalid"],
+        }
+    return {
+        "ok": True,
+        "video": str(payload.get("video") or str(src)),
+        "created_at": payload.get("created_at"),
+        "approved_count": int(payload.get("approved_count") or 0),
+        "files": payload.get("files") if isinstance(payload.get("files"), list) else [],
+        "warnings": payload.get("warnings") if isinstance(payload.get("warnings"), list) else [],
+        "bundle_dir": str(bundle_dir),
+        "manifest_path": str(manifest_path),
+    }
+
+
 def update_autoshorts_publish_plan_item(video_path: str, clip_id: Any, updates: Dict[str, Any]) -> Dict[str, Any]:
     if clip_id is None or str(clip_id).strip() == "":
         raise ValueError("clip_id_required")
@@ -851,6 +906,85 @@ def update_autoshorts_publish_plan_item(video_path: str, clip_id: Any, updates: 
     }
     path.write_text(json.dumps(save_payload, indent=2, ensure_ascii=False), encoding="utf-8")
     return {"ok": True, **save_payload, "plan_file": str(path)}
+
+
+def build_autoshorts_review_bundle(video_path: str, include_previews: bool = True) -> Dict[str, Any]:
+    status = get_autoshorts_status()
+    if not status["installed"]:
+        raise FileNotFoundError("skill_not_installed")
+    skill_root = Path(status["skill_path"])
+    input_dir = _resolve_input_folder(skill_root)
+    output_dir = _resolve_output_folder(skill_root)
+    src = _resolve_video_path(video_path, input_dir)
+    slug = _normalize_video_slug(src)
+
+    approved_data = list_autoshorts_approved_candidates(str(src))
+    approved_ids = [str(a.get("clip_id")) for a in approved_data.get("approvals", []) if bool(a.get("approved"))]
+    if len(approved_ids) == 0:
+        raise RuntimeError("no_approved_candidates")
+
+    out_dir = (output_dir / slug).resolve()
+    bundle_dir = Path(get_autoshorts_review_bundle_dir(str(src)))
+    bundle_dir.mkdir(parents=True, exist_ok=True)
+
+    files: List[Dict[str, Any]] = []
+    warnings: List[str] = []
+
+    report_src = (out_dir / "approval_report.json").resolve()
+    report_dst = (bundle_dir / "approval_report.json").resolve()
+    report_exists = report_src.exists() and report_src.is_file()
+    if report_exists:
+        shutil.copy2(report_src, report_dst)
+    else:
+        warnings.append("approval_report_missing")
+    files.append({"type": "approval_report", "path": str(report_dst), "exists": report_exists})
+
+    plan_src = (out_dir / "publish_plan.json").resolve()
+    plan_dst = (bundle_dir / "publish_plan.json").resolve()
+    plan_exists = plan_src.exists() and plan_src.is_file()
+    if plan_exists:
+        shutil.copy2(plan_src, plan_dst)
+    else:
+        warnings.append("publish_plan_missing")
+    files.append({"type": "publish_plan", "path": str(plan_dst), "exists": plan_exists})
+
+    if include_previews:
+        for cid in approved_ids:
+            preview_src = (out_dir / f"preview_clip_{cid}_final.png").resolve()
+            preview_dst = (bundle_dir / preview_src.name).resolve()
+            exists = preview_src.exists() and preview_src.is_file()
+            if exists:
+                shutil.copy2(preview_src, preview_dst)
+            else:
+                warnings.append(f"preview_missing:{cid}")
+            files.append({"type": "preview_image", "clip_id": cid, "path": str(preview_dst), "exists": exists})
+
+    readme_path = (bundle_dir / "README.txt").resolve()
+    readme_path.write_text(
+        "AutoShorts Review Bundle\n"
+        "- Ini bundle review lokal (bukan publish).\n"
+        "- File berisi kandidat approved + artifact pendukung.\n"
+        "- Pastikan publish tetap lewat workflow utama yang aman.\n",
+        encoding="utf-8",
+    )
+    files.append({"type": "readme", "path": str(readme_path), "exists": True})
+
+    manifest = {
+        "video": str(src),
+        "created_at": _now_iso(),
+        "approved_count": len(approved_ids),
+        "files": files,
+        "warnings": warnings,
+    }
+    manifest_path = (bundle_dir / "manifest.json").resolve()
+    manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    return {
+        "ok": True,
+        **manifest,
+        "bundle_dir": str(bundle_dir),
+        "manifest_path": str(manifest_path),
+        "include_previews": bool(include_previews),
+    }
 
 
 def build_autoshorts_review_rows(video_path: str) -> List[Dict[str, Any]]:

@@ -259,6 +259,42 @@ UI Agent AI:
 - tombol `Export Approval Report`
 - menampilkan path file report hasil export
 
+## AutoShorts Bridge Phase 8 (Draft Publish Plan Lokal)
+Phase 8 menambah draft publish plan lokal dari candidate yang sudah approved:
+
+- `GET /api/autoshorts/publish-plan?video_path=...`
+- `POST /api/autoshorts/publish-plan`
+- `POST /api/autoshorts/publish-plan/item`
+
+File plan disimpan di:
+- `external/skill-autoshorts/output/<slug>/publish_plan.json`
+
+Catatan:
+- Hanya menyusun rencana lokal, tidak upload/publish.
+- Jika final clip belum ada, item tetap masuk plan dengan warning.
+- Default schedule dibuat harian (1 item per hari) mulai besok jam 10:00 timezone lokal.
+
+## AutoShorts Bridge Phase 9 (Review Bundle Export)
+Phase 9 menambah export bundle review lokal untuk candidate approved:
+
+- `POST /api/autoshorts/review-bundle`
+- `GET /api/autoshorts/review-bundle?video_path=...`
+
+Lokasi bundle:
+- `external/skill-autoshorts/output/<slug>/review_bundle/`
+
+Isi bundle:
+- `manifest.json` (wajib)
+- `approval_report.json` (jika tersedia)
+- `publish_plan.json` (jika tersedia)
+- preview image untuk candidate approved (jika tersedia)
+- `README.txt`
+
+Catatan penting:
+- Read/write hanya lokal filesystem, tanpa network eksternal.
+- Jika file report/plan/preview belum ada, status jadi warning, bukan crash.
+- Publish/upload tetap disabled.
+
 Catatan:
 - publish tetap disabled
 - tidak ada Upload-Post call

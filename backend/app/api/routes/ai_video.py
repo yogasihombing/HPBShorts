@@ -15,6 +15,7 @@ from ...schemas.ai_video import (
 )
 from ...services import ai_video_service
 from ...services.autoshorts_skill_adapter import (
+    build_autoshorts_review_bundle,
     build_autoshorts_publish_plan,
     bulk_update_autoshorts_approvals,
     export_autoshorts_approval_report,
@@ -24,6 +25,7 @@ from ...services.autoshorts_skill_adapter import (
     list_autoshorts_artifacts,
     read_autoshorts_approvals,
     read_autoshorts_publish_plan,
+    read_autoshorts_review_bundle_manifest,
     read_autoshorts_preview_image,
     read_autoshorts_clips,
     read_autoshorts_transcript,
@@ -396,6 +398,27 @@ async def autoshorts_publish_plan_item(request: Request):
         raise _map_autoshorts_candidate_error(exc)
 
 
+@router.get("/api/autoshorts/review-bundle")
+async def autoshorts_review_bundle(video_path: str):
+    try:
+        return read_autoshorts_review_bundle_manifest(video_path=video_path)
+    except (ValueError, PermissionError, FileNotFoundError, RuntimeError) as exc:
+        raise _map_autoshorts_candidate_error(exc)
+
+
+@router.post("/api/autoshorts/review-bundle")
+async def autoshorts_review_bundle_export(request: Request):
+    body = await request.json()
+    video_path = str(body.get("video_path") or "").strip()
+    include_previews = bool(body.get("include_previews", True))
+    if not video_path:
+        raise HTTPException(status_code=422, detail="video_path wajib diisi")
+    try:
+        return build_autoshorts_review_bundle(video_path=video_path, include_previews=include_previews)
+    except (ValueError, PermissionError, FileNotFoundError, RuntimeError) as exc:
+        raise _map_autoshorts_candidate_error(exc)
+
+
 def _extract_candidate_body(payload: dict) -> tuple[str, str]:
     video_path = str(payload.get("video_path") or "").strip()
     clip_id = str(payload.get("clip_id") or "").strip()
@@ -444,6 +467,8 @@ def _map_autoshorts_candidate_error(exc: Exception) -> HTTPException:
         return HTTPException(status_code=400, detail="hook_text terlalu panjang")
     if msg == "no_approved_candidates":
         return HTTPException(status_code=422, detail="tidak ada candidate approved untuk membuat publish plan")
+    if msg == "bundle_manifest_not_found":
+        return HTTPException(status_code=404, detail="review bundle belum dibuat")
     if msg == "clip_not_approved":
         return HTTPException(status_code=422, detail="clip_id belum approved")
     if msg == "plan_item_not_found":

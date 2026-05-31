@@ -268,6 +268,8 @@ function App() {
   const [autoshortsApprovalReportPath, setAutoshortsApprovalReportPath] = useState('');
   const [autoshortsPublishPlan, setAutoshortsPublishPlan] = useState(null);
   const [autoshortsPublishPlanPath, setAutoshortsPublishPlanPath] = useState('');
+  const [autoshortsReviewBundle, setAutoshortsReviewBundle] = useState(null);
+  const [autoshortsReviewBundlePath, setAutoshortsReviewBundlePath] = useState('');
   const [selectedResultClips, setSelectedResultClips] = useState({});
   const [batchActionLoading, setBatchActionLoading] = useState(false);
   const [batchActionMessage, setBatchActionMessage] = useState('');
@@ -302,6 +304,8 @@ function App() {
     setAutoshortsApprovalReportPath('');
     setAutoshortsPublishPlan(null);
     setAutoshortsPublishPlanPath('');
+    setAutoshortsReviewBundle(null);
+    setAutoshortsReviewBundlePath('');
   }, [autoshortsSelectedVideo]);
 
   // Sync state for original video playback
@@ -664,6 +668,49 @@ function App() {
       setAutoshortsPublishPlanPath(data?.plan_file || '');
     } catch (e) {
       setAutoshortsError(e.message || 'gagal simpan plan item');
+    } finally {
+      setAutoshortsLoading(false);
+    }
+  };
+
+  const loadAutoshortsReviewBundle = async () => {
+    if (!autoshortsSelectedVideo) return;
+    try {
+      const res = await fetch(getApiUrl(`/api/autoshorts/review-bundle?video_path=${encodeURIComponent(autoshortsSelectedVideo)}`));
+      if (!res.ok) return;
+      const data = await res.json();
+      setAutoshortsReviewBundle(data);
+      setAutoshortsReviewBundlePath(data?.bundle_dir || '');
+    } catch (_) {
+      // non-blocking
+    }
+  };
+
+  const exportAutoshortsReviewBundle = async () => {
+    if (!autoshortsSelectedVideo) {
+      setAutoshortsError('Pilih video input terlebih dahulu.');
+      return;
+    }
+    setAutoshortsLoading(true);
+    setAutoshortsError('');
+    try {
+      const res = await fetch(getApiUrl('/api/autoshorts/review-bundle'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          video_path: autoshortsSelectedVideo,
+          include_previews: true,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(async () => ({ detail: await res.text() }));
+        throw new Error(err?.detail || 'gagal export review bundle');
+      }
+      const data = await res.json();
+      setAutoshortsReviewBundle(data);
+      setAutoshortsReviewBundlePath(data?.bundle_dir || '');
+    } catch (e) {
+      setAutoshortsError(e.message || 'gagal export review bundle');
     } finally {
       setAutoshortsLoading(false);
     }
@@ -1938,6 +1985,9 @@ function App() {
                             <button onClick={buildAutoshortsPublishPlan} className="px-2 py-1 text-[11px] rounded border border-violet-500/30 text-violet-300 hover:bg-violet-500/10">
                               Build Draft Publish Plan
                             </button>
+                            <button onClick={exportAutoshortsReviewBundle} className="px-2 py-1 text-[11px] rounded border border-amber-500/30 text-amber-300 hover:bg-amber-500/10">
+                              Export Review Bundle
+                            </button>
                           </div>
                         </div>
                         <p className="text-[11px] text-amber-300">Draft plan only. No publish/upload is performed.</p>
@@ -1955,6 +2005,39 @@ function App() {
                             <button onClick={() => navigator.clipboard.writeText(autoshortsPublishPlanPath)} className="text-zinc-500 hover:text-white shrink-0" title="Copy path">
                               <Copy size={12} />
                             </button>
+                          </div>
+                        )}
+                        {autoshortsReviewBundlePath && (
+                          <div className="text-[11px] text-zinc-400 border border-white/5 rounded px-2 py-1 flex items-center justify-between gap-2">
+                            <span className="truncate">Review Bundle: {autoshortsReviewBundlePath}</span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button onClick={loadAutoshortsReviewBundle} className="text-zinc-500 hover:text-white" title="Refresh bundle">
+                                <RotateCcw size={12} />
+                              </button>
+                              <button onClick={() => navigator.clipboard.writeText(autoshortsReviewBundlePath)} className="text-zinc-500 hover:text-white" title="Copy path">
+                                <Copy size={12} />
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                        {autoshortsReviewBundle && (
+                          <div className="rounded border border-amber-500/20 bg-amber-500/5 p-2 space-y-2">
+                            <p className="text-xs text-amber-300">Review Bundle Manifest</p>
+                            {(autoshortsReviewBundle?.warnings || []).length > 0 && (
+                              <p className="text-[11px] text-amber-200">Warnings: {(autoshortsReviewBundle.warnings || []).join(', ')}</p>
+                            )}
+                            <div className="space-y-1 max-h-40 overflow-y-auto custom-scrollbar">
+                              {(autoshortsReviewBundle?.files || []).map((f, idx) => (
+                                <div key={`bundle-file-${idx}`} className="text-[11px] text-zinc-300 border border-white/10 rounded px-2 py-1 flex items-center justify-between gap-2">
+                                  <span className="truncate">{f.type}{f.clip_id ? `#${f.clip_id}` : ''}: {f.exists ? 'exists' : 'missing'} • {f.path}</span>
+                                  {f.path && (
+                                    <button onClick={() => navigator.clipboard.writeText(f.path)} className="text-zinc-500 hover:text-white shrink-0" title="Copy path">
+                                      <Copy size={12} />
+                                    </button>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
                           </div>
                         )}
                         {!autoshortsClipCandidates?.ok && (
