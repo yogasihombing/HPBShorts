@@ -264,6 +264,39 @@ Catatan:
 - tidak ada Upload-Post call
 - tidak ada Gemini call tambahan
 
+## AutoShorts Bridge Phase 8 (Draft Publish Plan)
+Phase 8 menambahkan draft publish plan lokal dari candidate yang sudah approved:
+
+- `GET /api/autoshorts/publish-plan?video_path=...`
+- `POST /api/autoshorts/publish-plan`
+- `POST /api/autoshorts/publish-plan/item`
+
+File plan disimpan di:
+- `external/skill-autoshorts/output/<slug>/publish_plan.json`
+
+Aturan:
+- hanya candidate approved yang masuk plan
+- default schedule: 1 item per hari, mulai besok jam 10:00 (timezone lokal, default `Asia/Jakarta`)
+- jika final clip belum ada, item tetap masuk dengan warning
+- title awal dari `hook_text`
+- description awal dari `reason`/note approval
+
+UI Agent AI:
+- tombol `Build Draft Publish Plan`
+- panel item plan untuk review/edit:
+  - title
+  - description
+  - schedule_at
+  - platforms
+  - final clip status/path
+  - preview path
+- warning jelas: draft only, tidak melakukan publish/upload
+
+Catatan:
+- publish tetap disabled
+- tidak ada Upload-Post call
+- tidak ada Gemini call
+
 ## Jalankan CLI Manual (Aman)
 ```bash
 cd external/skill-autoshorts

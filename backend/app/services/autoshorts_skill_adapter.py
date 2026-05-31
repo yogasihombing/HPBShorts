@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import json
 import csv
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from urllib.parse import quote
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -36,6 +36,7 @@ REQUIRED_ENV_KEYS = [
     "WHISPER_MODEL",
     "TIMEZONE",
 ]
+ALLOWED_PUBLISH_PLATFORMS = {"tiktok", "instagram", "youtube"}
 
 
 def _get_bool(name: str, default: bool) -> bool:
@@ -561,6 +562,41 @@ def _normalize_note(note: Any) -> str:
     return sanitize_autoshorts_output(text)
 
 
+def _normalize_short_text(value: Any, max_len: int, field_name: str) -> str:
+    text = sanitize_autoshorts_output(str(value or "").strip())
+    if len(text) > max_len:
+        raise ValueError(f"{field_name}_too_long")
+    return text
+
+
+def _normalize_platforms(platforms: Any) -> List[str]:
+    if platforms is None:
+        return ["tiktok", "instagram", "youtube"]
+    if not isinstance(platforms, list) or len(platforms) == 0:
+        raise ValueError("invalid_platforms")
+    normalized = []
+    for p in platforms:
+        v = str(p or "").strip().lower()
+        if v not in ALLOWED_PUBLISH_PLATFORMS:
+            raise ValueError("invalid_platforms")
+        if v not in normalized:
+            normalized.append(v)
+    return normalized
+
+
+def _validate_iso_datetime(value: Any) -> str | None:
+    if value is None:
+        return None
+    raw = str(value).strip()
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except Exception:
+        raise ValueError("invalid_schedule_at")
+    return dt.isoformat()
+
+
 def read_autoshorts_approvals(video_path: str) -> Dict[str, Any]:
     status = get_autoshorts_status()
     if not status["installed"]:
@@ -658,6 +694,163 @@ def list_autoshorts_approved_candidates(video_path: str) -> Dict[str, Any]:
         "rejected_count": len(rejected),
         "approvals": approvals_data.get("approvals", []),
     }
+
+
+def get_autoshorts_publish_plan_file(video_path: str) -> str:
+    status = get_autoshorts_status()
+    if not status["installed"]:
+        raise FileNotFoundError("skill_not_installed")
+    skill_root = Path(status["skill_path"])
+    input_dir = _resolve_input_folder(skill_root)
+    output_dir = _resolve_output_folder(skill_root)
+    src = _resolve_video_path(video_path, input_dir)
+    slug = _normalize_video_slug(src)
+    return str((output_dir / slug / "publish_plan.json").resolve())
+
+
+def _load_publish_plan(path: Path, video_path: str) -> Dict[str, Any]:
+    if not path.exists():
+        return {
+            "video": video_path,
+            "created_at": None,
+            "updated_at": None,
+            "timezone": os.getenv("TIMEZONE", "Asia/Jakarta"),
+            "platforms": ["tiktok", "instagram", "youtube"],
+            "items": [],
+        }
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {
+            "video": video_path,
+            "created_at": None,
+            "updated_at": None,
+            "timezone": os.getenv("TIMEZONE", "Asia/Jakarta"),
+            "platforms": ["tiktok", "instagram", "youtube"],
+            "items": [],
+        }
+    items = payload.get("items", []) if isinstance(payload, dict) else []
+    if not isinstance(items, list):
+        items = []
+    return {
+        "video": str(payload.get("video") or video_path) if isinstance(payload, dict) else video_path,
+        "created_at": payload.get("created_at") if isinstance(payload, dict) else None,
+        "updated_at": payload.get("updated_at") if isinstance(payload, dict) else None,
+        "timezone": str(payload.get("timezone") or os.getenv("TIMEZONE", "Asia/Jakarta")) if isinstance(payload, dict) else os.getenv("TIMEZONE", "Asia/Jakarta"),
+        "platforms": payload.get("platforms") if isinstance(payload, dict) else ["tiktok", "instagram", "youtube"],
+        "items": [i for i in items if isinstance(i, dict)],
+    }
+
+
+def build_autoshorts_publish_plan(video_path: str, platforms: Any = None, start_at: Any = None, timezone: Any = None) -> Dict[str, Any]:
+    approved_data = list_autoshorts_approved_candidates(video_path)
+    approved_items = [a for a in approved_data.get("approvals", []) if bool(a.get("approved"))]
+    if len(approved_items) == 0:
+        raise RuntimeError("no_approved_candidates")
+
+    target_platforms = _normalize_platforms(platforms)
+    tz = str(timezone or os.getenv("TIMEZONE", "Asia/Jakarta")).strip() or "Asia/Jakarta"
+    start_iso = _validate_iso_datetime(start_at)
+    if start_iso:
+        start_dt = datetime.fromisoformat(start_iso.replace("Z", "+00:00"))
+    else:
+        local_now = datetime.now().astimezone()
+        tomorrow = local_now.date().toordinal() + 1
+        start_date = datetime.fromordinal(tomorrow).date()
+        start_dt = datetime.combine(start_date, datetime.min.time().replace(hour=10), tzinfo=local_now.tzinfo)
+
+    rows = build_autoshorts_review_rows(video_path)
+    row_by_id = {str(r.get("clip_id")): r for r in rows}
+    out_items: List[Dict[str, Any]] = []
+    warnings: List[str] = []
+    for idx, ap in enumerate(approved_items):
+        cid = str(ap.get("clip_id"))
+        row = row_by_id.get(cid)
+        if not row:
+            continue
+        sched = (start_dt + timedelta(days=idx)).isoformat()
+        if not row.get("final_clip_exists"):
+            warnings.append(f"final_clip_missing:{cid}")
+        status = get_autoshorts_candidate_artifacts(video_path, cid)
+        final_path = status.get("artifacts", {}).get("final_clip", {}).get("path")
+        preview_path = status.get("artifacts", {}).get("preview_image", {}).get("path")
+        out_items.append(
+            {
+                "clip_id": cid,
+                "status": "draft",
+                "platforms": target_platforms,
+                "schedule_at": sched,
+                "title": _normalize_short_text(row.get("hook_text", ""), 200, "title"),
+                "description": _normalize_short_text((row.get("reason") or ap.get("note") or ""), 2000, "description"),
+                "hook_text": _normalize_short_text(row.get("hook_text", ""), 500, "hook_text"),
+                "source_final_clip": final_path,
+                "preview_image": preview_path,
+                "note": _normalize_note(ap.get("note", "")),
+            }
+        )
+
+    plan_file = Path(get_autoshorts_publish_plan_file(video_path))
+    now = _now_iso()
+    payload = {
+        "video": approved_data["video"],
+        "created_at": now,
+        "updated_at": now,
+        "timezone": tz,
+        "platforms": target_platforms,
+        "items": out_items,
+    }
+    plan_file.parent.mkdir(parents=True, exist_ok=True)
+    plan_file.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    return {"ok": True, **payload, "plan_file": str(plan_file), "warnings": warnings}
+
+
+def read_autoshorts_publish_plan(video_path: str) -> Dict[str, Any]:
+    status = get_autoshorts_status()
+    if not status["installed"]:
+        raise FileNotFoundError("skill_not_installed")
+    skill_root = Path(status["skill_path"])
+    input_dir = _resolve_input_folder(skill_root)
+    src = _resolve_video_path(video_path, input_dir)
+    path = Path(get_autoshorts_publish_plan_file(str(src)))
+    payload = _load_publish_plan(path, str(src))
+    return {"ok": True, **payload, "plan_file": str(path)}
+
+
+def update_autoshorts_publish_plan_item(video_path: str, clip_id: Any, updates: Dict[str, Any]) -> Dict[str, Any]:
+    if clip_id is None or str(clip_id).strip() == "":
+        raise ValueError("clip_id_required")
+    plan = read_autoshorts_publish_plan(video_path)
+    cid = str(clip_id).strip()
+    approved = list_autoshorts_approved_candidates(video_path)
+    approved_ids = {str(a.get("clip_id")) for a in approved.get("approvals", []) if bool(a.get("approved"))}
+    if cid not in approved_ids:
+        raise RuntimeError("clip_not_approved")
+    items = plan.get("items", [])
+    target = next((i for i in items if str(i.get("clip_id")) == cid), None)
+    if target is None:
+        raise FileNotFoundError("plan_item_not_found")
+    up = updates if isinstance(updates, dict) else {}
+    if "title" in up:
+        target["title"] = _normalize_short_text(up.get("title"), 200, "title")
+    if "description" in up:
+        target["description"] = _normalize_short_text(up.get("description"), 2000, "description")
+    if "schedule_at" in up:
+        target["schedule_at"] = _validate_iso_datetime(up.get("schedule_at"))
+    if "platforms" in up:
+        target["platforms"] = _normalize_platforms(up.get("platforms"))
+    now = _now_iso()
+    plan["updated_at"] = now
+    path = Path(plan["plan_file"])
+    save_payload = {
+        "video": plan.get("video"),
+        "created_at": plan.get("created_at") or now,
+        "updated_at": now,
+        "timezone": plan.get("timezone") or "Asia/Jakarta",
+        "platforms": plan.get("platforms") or ["tiktok", "instagram", "youtube"],
+        "items": items,
+    }
+    path.write_text(json.dumps(save_payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    return {"ok": True, **save_payload, "plan_file": str(path)}
 
 
 def build_autoshorts_review_rows(video_path: str) -> List[Dict[str, Any]]:

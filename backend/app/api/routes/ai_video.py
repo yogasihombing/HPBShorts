@@ -15,6 +15,7 @@ from ...schemas.ai_video import (
 )
 from ...services import ai_video_service
 from ...services.autoshorts_skill_adapter import (
+    build_autoshorts_publish_plan,
     bulk_update_autoshorts_approvals,
     export_autoshorts_approval_report,
     get_autoshorts_candidate_artifacts,
@@ -22,6 +23,7 @@ from ...services.autoshorts_skill_adapter import (
     get_autoshorts_status,
     list_autoshorts_artifacts,
     read_autoshorts_approvals,
+    read_autoshorts_publish_plan,
     read_autoshorts_preview_image,
     read_autoshorts_clips,
     read_autoshorts_transcript,
@@ -32,6 +34,7 @@ from ...services.autoshorts_skill_adapter import (
     run_autoshorts_preview,
     run_autoshorts_command,
     run_autoshorts_preflight,
+    update_autoshorts_publish_plan_item,
     update_autoshorts_approval,
 )
 from ...services.observability_metrics import get_observability_metrics_service
@@ -354,6 +357,45 @@ async def autoshorts_approval_report(request: Request):
         raise _map_autoshorts_candidate_error(exc)
 
 
+@router.get("/api/autoshorts/publish-plan")
+async def autoshorts_publish_plan(video_path: str):
+    try:
+        return read_autoshorts_publish_plan(video_path=video_path)
+    except (ValueError, PermissionError, FileNotFoundError, RuntimeError) as exc:
+        raise _map_autoshorts_candidate_error(exc)
+
+
+@router.post("/api/autoshorts/publish-plan")
+async def autoshorts_publish_plan_build(request: Request):
+    body = await request.json()
+    video_path = str(body.get("video_path") or "").strip()
+    platforms = body.get("platforms")
+    tz = body.get("timezone")
+    start_at = body.get("start_at")
+    if not video_path:
+        raise HTTPException(status_code=422, detail="video_path wajib diisi")
+    try:
+        return build_autoshorts_publish_plan(video_path=video_path, platforms=platforms, timezone=tz, start_at=start_at)
+    except (ValueError, PermissionError, FileNotFoundError, RuntimeError) as exc:
+        raise _map_autoshorts_candidate_error(exc)
+
+
+@router.post("/api/autoshorts/publish-plan/item")
+async def autoshorts_publish_plan_item(request: Request):
+    body = await request.json()
+    video_path = str(body.get("video_path") or "").strip()
+    clip_id = body.get("clip_id")
+    updates = body.get("updates") or {}
+    if not video_path:
+        raise HTTPException(status_code=422, detail="video_path wajib diisi")
+    if clip_id is None or str(clip_id).strip() == "":
+        raise HTTPException(status_code=422, detail="clip_id wajib diisi")
+    try:
+        return update_autoshorts_publish_plan_item(video_path=video_path, clip_id=clip_id, updates=updates)
+    except (ValueError, PermissionError, FileNotFoundError, RuntimeError) as exc:
+        raise _map_autoshorts_candidate_error(exc)
+
+
 def _extract_candidate_body(payload: dict) -> tuple[str, str]:
     video_path = str(payload.get("video_path") or "").strip()
     clip_id = str(payload.get("clip_id") or "").strip()
@@ -390,6 +432,22 @@ def _map_autoshorts_candidate_error(exc: Exception) -> HTTPException:
         return HTTPException(status_code=400, detail="note terlalu panjang (maks 500 karakter)")
     if msg == "unsupported_report_format":
         return HTTPException(status_code=400, detail="format report tidak didukung")
+    if msg == "invalid_platforms":
+        return HTTPException(status_code=400, detail="platform tidak valid")
+    if msg == "invalid_schedule_at":
+        return HTTPException(status_code=400, detail="schedule_at harus ISO datetime valid")
+    if msg == "title_too_long":
+        return HTTPException(status_code=400, detail="title terlalu panjang")
+    if msg == "description_too_long":
+        return HTTPException(status_code=400, detail="description terlalu panjang")
+    if msg == "hook_text_too_long":
+        return HTTPException(status_code=400, detail="hook_text terlalu panjang")
+    if msg == "no_approved_candidates":
+        return HTTPException(status_code=422, detail="tidak ada candidate approved untuk membuat publish plan")
+    if msg == "clip_not_approved":
+        return HTTPException(status_code=422, detail="clip_id belum approved")
+    if msg == "plan_item_not_found":
+        return HTTPException(status_code=404, detail="plan item tidak ditemukan")
     if msg == "clip_range_missing":
         return HTTPException(status_code=422, detail="clip candidate tidak punya start/end valid")
     if msg == "raw_clip_not_found":

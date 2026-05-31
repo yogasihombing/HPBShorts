@@ -266,6 +266,8 @@ function App() {
   const [autoshortsApprovalFilter, setAutoshortsApprovalFilter] = useState('all');
   const [autoshortsApprovalSummary, setAutoshortsApprovalSummary] = useState(null);
   const [autoshortsApprovalReportPath, setAutoshortsApprovalReportPath] = useState('');
+  const [autoshortsPublishPlan, setAutoshortsPublishPlan] = useState(null);
+  const [autoshortsPublishPlanPath, setAutoshortsPublishPlanPath] = useState('');
   const [selectedResultClips, setSelectedResultClips] = useState({});
   const [batchActionLoading, setBatchActionLoading] = useState(false);
   const [batchActionMessage, setBatchActionMessage] = useState('');
@@ -298,6 +300,8 @@ function App() {
     setAutoshortsApprovalFilter('all');
     setAutoshortsApprovalSummary(null);
     setAutoshortsApprovalReportPath('');
+    setAutoshortsPublishPlan(null);
+    setAutoshortsPublishPlanPath('');
   }, [autoshortsSelectedVideo]);
 
   // Sync state for original video playback
@@ -591,6 +595,75 @@ function App() {
       if (data?.summary) setAutoshortsApprovalSummary(data.summary);
     } catch (e) {
       setAutoshortsError(e.message || 'gagal export approval report');
+    } finally {
+      setAutoshortsLoading(false);
+    }
+  };
+
+  const loadAutoshortsPublishPlan = async () => {
+    if (!autoshortsSelectedVideo) return;
+    try {
+      const res = await fetch(getApiUrl(`/api/autoshorts/publish-plan?video_path=${encodeURIComponent(autoshortsSelectedVideo)}`));
+      if (!res.ok) return;
+      const data = await res.json();
+      setAutoshortsPublishPlan(data);
+      setAutoshortsPublishPlanPath(data?.plan_file || '');
+    } catch (_) {
+      // non-blocking
+    }
+  };
+
+  const buildAutoshortsPublishPlan = async () => {
+    if (!autoshortsSelectedVideo) {
+      setAutoshortsError('Pilih video input terlebih dahulu.');
+      return;
+    }
+    setAutoshortsLoading(true);
+    setAutoshortsError('');
+    try {
+      const res = await fetch(getApiUrl('/api/autoshorts/publish-plan'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          video_path: autoshortsSelectedVideo,
+          platforms: ['tiktok', 'instagram', 'youtube'],
+          timezone: 'Asia/Jakarta',
+          start_at: null,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(async () => ({ detail: await res.text() }));
+        throw new Error(err?.detail || 'gagal build draft publish plan');
+      }
+      const data = await res.json();
+      setAutoshortsPublishPlan(data);
+      setAutoshortsPublishPlanPath(data?.plan_file || '');
+    } catch (e) {
+      setAutoshortsError(e.message || 'gagal build draft publish plan');
+    } finally {
+      setAutoshortsLoading(false);
+    }
+  };
+
+  const updateAutoshortsPublishPlanItem = async (clipId, updates) => {
+    if (!autoshortsSelectedVideo) return;
+    setAutoshortsLoading(true);
+    setAutoshortsError('');
+    try {
+      const res = await fetch(getApiUrl('/api/autoshorts/publish-plan/item'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ video_path: autoshortsSelectedVideo, clip_id: clipId, updates }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(async () => ({ detail: await res.text() }));
+        throw new Error(err?.detail || 'gagal simpan plan item');
+      }
+      const data = await res.json();
+      setAutoshortsPublishPlan(data);
+      setAutoshortsPublishPlanPath(data?.plan_file || '');
+    } catch (e) {
+      setAutoshortsError(e.message || 'gagal simpan plan item');
     } finally {
       setAutoshortsLoading(false);
     }
@@ -1862,12 +1935,24 @@ function App() {
                             <button onClick={exportAutoshortsApprovalReport} className="px-2 py-1 text-[11px] rounded border border-cyan-500/30 text-cyan-300 hover:bg-cyan-500/10">
                               Export Approval Report
                             </button>
+                            <button onClick={buildAutoshortsPublishPlan} className="px-2 py-1 text-[11px] rounded border border-violet-500/30 text-violet-300 hover:bg-violet-500/10">
+                              Build Draft Publish Plan
+                            </button>
                           </div>
                         </div>
+                        <p className="text-[11px] text-amber-300">Draft plan only. No publish/upload is performed.</p>
                         {autoshortsApprovalReportPath && (
                           <div className="text-[11px] text-zinc-400 border border-white/5 rounded px-2 py-1 flex items-center justify-between gap-2">
                             <span className="truncate">Report: {autoshortsApprovalReportPath}</span>
                             <button onClick={() => navigator.clipboard.writeText(autoshortsApprovalReportPath)} className="text-zinc-500 hover:text-white shrink-0" title="Copy path">
+                              <Copy size={12} />
+                            </button>
+                          </div>
+                        )}
+                        {autoshortsPublishPlanPath && (
+                          <div className="text-[11px] text-zinc-400 border border-white/5 rounded px-2 py-1 flex items-center justify-between gap-2">
+                            <span className="truncate">Publish Plan: {autoshortsPublishPlanPath}</span>
+                            <button onClick={() => navigator.clipboard.writeText(autoshortsPublishPlanPath)} className="text-zinc-500 hover:text-white shrink-0" title="Copy path">
                               <Copy size={12} />
                             </button>
                           </div>
@@ -1954,6 +2039,72 @@ function App() {
                           <button onClick={() => runAutoshortsCandidateAction('preview')} className="px-3 py-1.5 text-xs rounded border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/10">
                             Generate Preview Frame
                           </button>
+                        </div>
+                      </div>
+                    )}
+                    {autoshortsPublishPlan?.items?.length > 0 && (
+                      <div className="rounded-lg border border-violet-500/30 p-2 space-y-2">
+                        <p className="text-xs text-violet-300">Draft Publish Plan Items</p>
+                        <div className="space-y-2 max-h-80 overflow-y-auto custom-scrollbar">
+                          {(autoshortsPublishPlan.items || []).map((item) => (
+                            <div key={`plan-${item.clip_id}`} className="text-[11px] text-zinc-300 border border-white/5 rounded px-2 py-2 space-y-1">
+                              <div className="text-zinc-400">Clip {item.clip_id} • {item.status}</div>
+                              <div className="text-zinc-400">Platforms: {(item.platforms || []).join(', ')}</div>
+                              <div className="text-zinc-400">Schedule: {item.schedule_at || '-'}</div>
+                              <div className="text-zinc-400">Final clip: {item.source_final_clip || '-'} </div>
+                              <div className="text-zinc-400">Preview: {item.preview_image || '-'} </div>
+                              <input
+                                type="text"
+                                defaultValue={item.title || ''}
+                                placeholder="Title"
+                                className="w-full bg-black/40 border border-white/10 rounded px-2 py-1 text-[11px] text-white"
+                                onBlur={(e) => {
+                                  if ((e.target.value || '') !== (item.title || '')) {
+                                    updateAutoshortsPublishPlanItem(item.clip_id, { title: e.target.value });
+                                  }
+                                }}
+                              />
+                              <textarea
+                                defaultValue={item.description || ''}
+                                placeholder="Description"
+                                className="w-full bg-black/40 border border-white/10 rounded px-2 py-1 text-[11px] text-white min-h-[60px]"
+                                onBlur={(e) => {
+                                  if ((e.target.value || '') !== (item.description || '')) {
+                                    updateAutoshortsPublishPlanItem(item.clip_id, { description: e.target.value });
+                                  }
+                                }}
+                              />
+                              <div className="flex flex-wrap gap-2">
+                                <input
+                                  type="datetime-local"
+                                  defaultValue={item.schedule_at ? item.schedule_at.slice(0, 16) : ''}
+                                  className="bg-black/40 border border-white/10 rounded px-2 py-1 text-[11px] text-white"
+                                  onBlur={(e) => {
+                                    const val = e.target.value ? new Date(e.target.value).toISOString() : null;
+                                    if (val) updateAutoshortsPublishPlanItem(item.clip_id, { schedule_at: val });
+                                  }}
+                                />
+                                <select
+                                  defaultValue={(item.platforms || ['tiktok', 'instagram', 'youtube']).join(',')}
+                                  className="bg-black/40 border border-white/10 rounded px-2 py-1 text-[11px] text-white"
+                                  onChange={(e) => {
+                                    updateAutoshortsPublishPlanItem(item.clip_id, { platforms: e.target.value.split(',') });
+                                  }}
+                                >
+                                  <option value="tiktok">TikTok</option>
+                                  <option value="instagram">Instagram</option>
+                                  <option value="youtube">YouTube</option>
+                                  <option value="tiktok,instagram,youtube">All</option>
+                                </select>
+                                <button
+                                  onClick={() => updateAutoshortsPublishPlanItem(item.clip_id, {})}
+                                  className="px-2 py-1 text-[10px] rounded border border-violet-500/30 text-violet-300 hover:bg-violet-500/10"
+                                >
+                                  Save Plan Item
+                                </button>
+                              </div>
+                            </div>
+                          ))}
                         </div>
                       </div>
                     )}
