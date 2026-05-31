@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import json
 import csv
+import zipfile
 from datetime import datetime, timezone, timedelta
 from urllib.parse import quote
 from pathlib import Path
@@ -984,6 +985,111 @@ def build_autoshorts_review_bundle(video_path: str, include_previews: bool = Tru
         "bundle_dir": str(bundle_dir),
         "manifest_path": str(manifest_path),
         "include_previews": bool(include_previews),
+    }
+
+
+def get_autoshorts_review_bundle_zip_path(video_path: str) -> str:
+    status = get_autoshorts_status()
+    if not status["installed"]:
+        raise FileNotFoundError("skill_not_installed")
+    skill_root = Path(status["skill_path"])
+    input_dir = _resolve_input_folder(skill_root)
+    output_dir = _resolve_output_folder(skill_root)
+    src = _resolve_video_path(video_path, input_dir)
+    slug = _normalize_video_slug(src)
+    return str((output_dir / slug / "review_bundle.zip").resolve())
+
+
+def build_autoshorts_review_bundle_zip(video_path: str) -> Dict[str, Any]:
+    status = get_autoshorts_status()
+    if not status["installed"]:
+        raise FileNotFoundError("skill_not_installed")
+    skill_root = Path(status["skill_path"])
+    input_dir = _resolve_input_folder(skill_root)
+    src = _resolve_video_path(video_path, input_dir)
+    bundle_dir = Path(get_autoshorts_review_bundle_dir(str(src)))
+    if not bundle_dir.exists() or not bundle_dir.is_dir():
+        raise FileNotFoundError("review_bundle_not_found")
+    manifest_path = (bundle_dir / "manifest.json").resolve()
+    if not manifest_path.exists() or not manifest_path.is_file():
+        raise RuntimeError("bundle_manifest_not_found")
+
+    zip_path = Path(get_autoshorts_review_bundle_zip_path(str(src)))
+    bundle_root = bundle_dir.resolve()
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for file_path in sorted(bundle_root.rglob("*")):
+            if not file_path.is_file():
+                continue
+            resolved = file_path.resolve()
+            if not str(resolved).startswith(str(bundle_root) + os.sep):
+                continue
+            rel = resolved.relative_to(bundle_root)
+            zf.write(resolved, arcname=str(rel))
+    return {
+        "ok": True,
+        "video": str(src),
+        "bundle_dir": str(bundle_dir),
+        "zip_path": str(zip_path),
+        "zip_exists": zip_path.exists(),
+        "size_bytes": zip_path.stat().st_size if zip_path.exists() else 0,
+    }
+
+
+def validate_autoshorts_bridge_ready(video_path: str) -> Dict[str, Any]:
+    status = get_autoshorts_status()
+    if not status["installed"]:
+        raise FileNotFoundError("skill_not_installed")
+    skill_root = Path(status["skill_path"])
+    input_dir = _resolve_input_folder(skill_root)
+    output_dir = _resolve_output_folder(skill_root)
+    src = _resolve_video_path(video_path, input_dir)
+    slug = _normalize_video_slug(src)
+    out_dir = (output_dir / slug).resolve()
+
+    clips_path = (out_dir / "clips.json").resolve()
+    approvals_path = (out_dir / "approvals.json").resolve()
+    publish_plan_path = (out_dir / "publish_plan.json").resolve()
+    bundle_dir = (out_dir / "review_bundle").resolve()
+
+    approved_candidates = 0
+    preview_images_ready = False
+    warnings: List[str] = []
+
+    if approvals_path.exists():
+        try:
+            approvals_payload = json.loads(approvals_path.read_text(encoding="utf-8"))
+            approvals = approvals_payload.get("approvals", []) if isinstance(approvals_payload, dict) else []
+            approved_ids = [str(a.get("clip_id")) for a in approvals if isinstance(a, dict) and bool(a.get("approved"))]
+            approved_candidates = len(approved_ids)
+            preview_images_ready = all((out_dir / f"preview_clip_{cid}_final.png").exists() for cid in approved_ids) if approved_ids else False
+            if approved_ids and not preview_images_ready:
+                warnings.append("some_preview_images_missing")
+        except Exception:
+            warnings.append("approvals_malformed_json")
+    else:
+        warnings.append("approvals_missing")
+
+    checks = {
+        "input_video_exists": src.exists(),
+        "clips_json_exists": clips_path.exists(),
+        "approvals_exists": approvals_path.exists(),
+        "approved_candidates": approved_candidates,
+        "publish_plan_exists": publish_plan_path.exists(),
+        "review_bundle_exists": bundle_dir.exists() and bundle_dir.is_dir(),
+        "preview_images_ready": preview_images_ready,
+    }
+    ready = bool(
+        checks["input_video_exists"]
+        and checks["clips_json_exists"]
+        and checks["approvals_exists"]
+        and checks["approved_candidates"] > 0
+    )
+    return {
+        "ok": True,
+        "ready": ready,
+        "video": str(src),
+        "checks": checks,
+        "warnings": warnings,
     }
 
 

@@ -295,6 +295,46 @@ Catatan penting:
 - Jika file report/plan/preview belum ada, status jadi warning, bukan crash.
 - Publish/upload tetap disabled.
 
+## AutoShorts Bridge Phase 10 (Hardening + ZIP Review Bundle)
+Phase 10 menambah hardening ringan + ZIP export dari bundle review yang sudah ada:
+
+- `POST /api/autoshorts/review-bundle/zip`
+- `GET /api/autoshorts/review-bundle/zip?video_path=...`
+- `GET /api/autoshorts/bridge-ready?video_path=...`
+
+Lokasi ZIP:
+- `external/skill-autoshorts/output/<slug>/review_bundle.zip`
+
+Aturan ZIP:
+- Hanya file di dalam folder `review_bundle/`.
+- Tidak memasukkan source video dari luar bundle.
+- Overwrite ZIP lama secara aman.
+- Jika `review_bundle` atau `manifest.json` belum ada, backend return error aman.
+
+Checklist readiness (`bridge-ready`):
+- `input_video_exists`
+- `clips_json_exists`
+- `approvals_exists`
+- `approved_candidates`
+- `publish_plan_exists`
+- `review_bundle_exists`
+- `preview_images_ready`
+
+Final internal QA flow (tanpa publish):
+1. Import video ke input.
+2. Transcribe + Analyze (manual).
+3. Approve candidates.
+4. Export approval report.
+5. Build draft publish plan.
+6. Export review bundle.
+7. Check bridge readiness.
+8. Create + download ZIP review bundle.
+
+Catatan:
+- Publish tetap disabled.
+- Tidak ada Upload-Post call.
+- Tidak ada network eksternal.
+
 Catatan:
 - publish tetap disabled
 - tidak ada Upload-Post call

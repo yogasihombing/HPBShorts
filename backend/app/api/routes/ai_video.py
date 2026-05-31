@@ -16,6 +16,7 @@ from ...schemas.ai_video import (
 from ...services import ai_video_service
 from ...services.autoshorts_skill_adapter import (
     build_autoshorts_review_bundle,
+    build_autoshorts_review_bundle_zip,
     build_autoshorts_publish_plan,
     bulk_update_autoshorts_approvals,
     export_autoshorts_approval_report,
@@ -26,6 +27,7 @@ from ...services.autoshorts_skill_adapter import (
     read_autoshorts_approvals,
     read_autoshorts_publish_plan,
     read_autoshorts_review_bundle_manifest,
+    get_autoshorts_review_bundle_zip_path,
     read_autoshorts_preview_image,
     read_autoshorts_clips,
     read_autoshorts_transcript,
@@ -36,6 +38,7 @@ from ...services.autoshorts_skill_adapter import (
     run_autoshorts_preview,
     run_autoshorts_command,
     run_autoshorts_preflight,
+    validate_autoshorts_bridge_ready,
     update_autoshorts_publish_plan_item,
     update_autoshorts_approval,
 )
@@ -419,6 +422,37 @@ async def autoshorts_review_bundle_export(request: Request):
         raise _map_autoshorts_candidate_error(exc)
 
 
+@router.post("/api/autoshorts/review-bundle/zip")
+async def autoshorts_review_bundle_zip_export(request: Request):
+    body = await request.json()
+    video_path = str(body.get("video_path") or "").strip()
+    if not video_path:
+        raise HTTPException(status_code=422, detail="video_path wajib diisi")
+    try:
+        return build_autoshorts_review_bundle_zip(video_path=video_path)
+    except (ValueError, PermissionError, FileNotFoundError, RuntimeError) as exc:
+        raise _map_autoshorts_candidate_error(exc)
+
+
+@router.get("/api/autoshorts/review-bundle/zip")
+async def autoshorts_review_bundle_zip(video_path: str):
+    try:
+        zip_path = get_autoshorts_review_bundle_zip_path(video_path=video_path)
+    except (ValueError, PermissionError, FileNotFoundError, RuntimeError) as exc:
+        raise _map_autoshorts_candidate_error(exc)
+    if not os.path.exists(zip_path):
+        raise HTTPException(status_code=404, detail="review bundle zip belum tersedia")
+    return FileResponse(path=zip_path, media_type="application/zip", filename=os.path.basename(zip_path))
+
+
+@router.get("/api/autoshorts/bridge-ready")
+async def autoshorts_bridge_ready(video_path: str):
+    try:
+        return validate_autoshorts_bridge_ready(video_path=video_path)
+    except (ValueError, PermissionError, FileNotFoundError, RuntimeError) as exc:
+        raise _map_autoshorts_candidate_error(exc)
+
+
 def _extract_candidate_body(payload: dict) -> tuple[str, str]:
     video_path = str(payload.get("video_path") or "").strip()
     clip_id = str(payload.get("clip_id") or "").strip()
@@ -469,6 +503,8 @@ def _map_autoshorts_candidate_error(exc: Exception) -> HTTPException:
         return HTTPException(status_code=422, detail="tidak ada candidate approved untuk membuat publish plan")
     if msg == "bundle_manifest_not_found":
         return HTTPException(status_code=404, detail="review bundle belum dibuat")
+    if msg == "review_bundle_not_found":
+        return HTTPException(status_code=404, detail="review bundle folder belum tersedia")
     if msg == "clip_not_approved":
         return HTTPException(status_code=422, detail="clip_id belum approved")
     if msg == "plan_item_not_found":

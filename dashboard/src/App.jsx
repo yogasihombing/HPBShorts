@@ -270,6 +270,8 @@ function App() {
   const [autoshortsPublishPlanPath, setAutoshortsPublishPlanPath] = useState('');
   const [autoshortsReviewBundle, setAutoshortsReviewBundle] = useState(null);
   const [autoshortsReviewBundlePath, setAutoshortsReviewBundlePath] = useState('');
+  const [autoshortsReviewBundleZipPath, setAutoshortsReviewBundleZipPath] = useState('');
+  const [autoshortsBridgeReadiness, setAutoshortsBridgeReadiness] = useState(null);
   const [selectedResultClips, setSelectedResultClips] = useState({});
   const [batchActionLoading, setBatchActionLoading] = useState(false);
   const [batchActionMessage, setBatchActionMessage] = useState('');
@@ -306,6 +308,8 @@ function App() {
     setAutoshortsPublishPlanPath('');
     setAutoshortsReviewBundle(null);
     setAutoshortsReviewBundlePath('');
+    setAutoshortsReviewBundleZipPath('');
+    setAutoshortsBridgeReadiness(null);
   }, [autoshortsSelectedVideo]);
 
   // Sync state for original video playback
@@ -711,6 +715,54 @@ function App() {
       setAutoshortsReviewBundlePath(data?.bundle_dir || '');
     } catch (e) {
       setAutoshortsError(e.message || 'gagal export review bundle');
+    } finally {
+      setAutoshortsLoading(false);
+    }
+  };
+
+  const exportAutoshortsReviewBundleZip = async () => {
+    if (!autoshortsSelectedVideo) {
+      setAutoshortsError('Pilih video input terlebih dahulu.');
+      return;
+    }
+    setAutoshortsLoading(true);
+    setAutoshortsError('');
+    try {
+      const res = await fetch(getApiUrl('/api/autoshorts/review-bundle/zip'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ video_path: autoshortsSelectedVideo }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(async () => ({ detail: await res.text() }));
+        throw new Error(err?.detail || 'gagal create zip review bundle');
+      }
+      const data = await res.json();
+      setAutoshortsReviewBundleZipPath(data?.zip_path || '');
+    } catch (e) {
+      setAutoshortsError(e.message || 'gagal create zip review bundle');
+    } finally {
+      setAutoshortsLoading(false);
+    }
+  };
+
+  const checkAutoshortsBridgeReadiness = async () => {
+    if (!autoshortsSelectedVideo) {
+      setAutoshortsError('Pilih video input terlebih dahulu.');
+      return;
+    }
+    setAutoshortsLoading(true);
+    setAutoshortsError('');
+    try {
+      const res = await fetch(getApiUrl(`/api/autoshorts/bridge-ready?video_path=${encodeURIComponent(autoshortsSelectedVideo)}`));
+      if (!res.ok) {
+        const err = await res.json().catch(async () => ({ detail: await res.text() }));
+        throw new Error(err?.detail || 'gagal cek readiness');
+      }
+      const data = await res.json();
+      setAutoshortsBridgeReadiness(data);
+    } catch (e) {
+      setAutoshortsError(e.message || 'gagal cek readiness');
     } finally {
       setAutoshortsLoading(false);
     }
@@ -1988,6 +2040,12 @@ function App() {
                             <button onClick={exportAutoshortsReviewBundle} className="px-2 py-1 text-[11px] rounded border border-amber-500/30 text-amber-300 hover:bg-amber-500/10">
                               Export Review Bundle
                             </button>
+                            <button onClick={exportAutoshortsReviewBundleZip} className="px-2 py-1 text-[11px] rounded border border-orange-500/30 text-orange-300 hover:bg-orange-500/10">
+                              Create ZIP Review Bundle
+                            </button>
+                            <button onClick={checkAutoshortsBridgeReadiness} className="px-2 py-1 text-[11px] rounded border border-sky-500/30 text-sky-300 hover:bg-sky-500/10">
+                              Check Bridge Readiness
+                            </button>
                           </div>
                         </div>
                         <p className="text-[11px] text-amber-300">Draft plan only. No publish/upload is performed.</p>
@@ -2018,6 +2076,36 @@ function App() {
                                 <Copy size={12} />
                               </button>
                             </div>
+                          </div>
+                        )}
+                        {autoshortsReviewBundleZipPath && (
+                          <div className="text-[11px] text-zinc-400 border border-white/5 rounded px-2 py-1 flex items-center justify-between gap-2">
+                            <span className="truncate">Review Bundle ZIP: {autoshortsReviewBundleZipPath}</span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <a
+                                href={getApiUrl(`/api/autoshorts/review-bundle/zip?video_path=${encodeURIComponent(autoshortsSelectedVideo || '')}`)}
+                                className="text-zinc-500 hover:text-white"
+                                title="Download ZIP"
+                              >
+                                Download
+                              </a>
+                              <button onClick={() => navigator.clipboard.writeText(autoshortsReviewBundleZipPath)} className="text-zinc-500 hover:text-white" title="Copy path">
+                                <Copy size={12} />
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                        {autoshortsBridgeReadiness && (
+                          <div className="rounded border border-sky-500/20 bg-sky-500/5 p-2 space-y-2">
+                            <p className="text-xs text-sky-300">Bridge Readiness: <b>{autoshortsBridgeReadiness?.ready ? 'Ready' : 'Not Ready'}</b></p>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] text-zinc-300">
+                              {Object.entries(autoshortsBridgeReadiness?.checks || {}).map(([k, v]) => (
+                                <div key={`ready-${k}`} className="border border-white/10 rounded px-2 py-1">{k}: <b>{String(v)}</b></div>
+                              ))}
+                            </div>
+                            {(autoshortsBridgeReadiness?.warnings || []).length > 0 && (
+                              <p className="text-[11px] text-amber-300">Warnings: {(autoshortsBridgeReadiness.warnings || []).join(', ')}</p>
+                            )}
                           </div>
                         )}
                         {autoshortsReviewBundle && (
