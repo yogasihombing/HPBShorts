@@ -234,6 +234,36 @@ Catatan:
 - tidak ada Gemini call tambahan
 - tidak ada Upload-Post call
 
+## AutoShorts Bridge Phase 7 (Approval Summary + Export Review Report)
+Phase 7 menambah ringkasan approval dan export report editorial:
+
+- `GET /api/autoshorts/approval-summary?video_path=...`
+- `POST /api/autoshorts/approval-report`
+
+Ringkasan berisi:
+- `total_candidates`
+- `approved`
+- `rejected`
+- `pending`
+
+Export report (JSON) disimpan di:
+- `external/skill-autoshorts/output/<slug>/approval_report.json`
+
+Isi report meliputi:
+- clip candidate (`clip_id`, `start`, `end`, `duration`, `hook_text`, `viral_score`, `reason`)
+- approval (`approved`, `note`)
+- artifact status (`raw_clip_exists`, `final_clip_exists`, `preview_image_exists`)
+
+UI Agent AI:
+- kartu summary Approved / Rejected / Pending / Total
+- tombol `Export Approval Report`
+- menampilkan path file report hasil export
+
+Catatan:
+- publish tetap disabled
+- tidak ada Upload-Post call
+- tidak ada Gemini call tambahan
+
 ## Jalankan CLI Manual (Aman)
 ```bash
 cd external/skill-autoshorts

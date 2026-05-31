@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 import json
+import csv
 from datetime import datetime, timezone
 from urllib.parse import quote
 from pathlib import Path
@@ -656,6 +657,108 @@ def list_autoshorts_approved_candidates(video_path: str) -> Dict[str, Any]:
         "approved_count": len(approved),
         "rejected_count": len(rejected),
         "approvals": approvals_data.get("approvals", []),
+    }
+
+
+def build_autoshorts_review_rows(video_path: str) -> List[Dict[str, Any]]:
+    clips_data = read_autoshorts_clips(video_path, limit_clips=500)
+    if not clips_data.get("ok"):
+        reason = clips_data.get("reason") or "clips_not_found"
+        raise RuntimeError(reason)
+    approvals_data = read_autoshorts_approvals(video_path)
+    approval_map = {
+        str(a.get("clip_id")): a for a in (approvals_data.get("approvals") or []) if isinstance(a, dict)
+    }
+    rows: List[Dict[str, Any]] = []
+    for clip in clips_data.get("clips", []):
+        clip_id = str(clip.get("id"))
+        ap = approval_map.get(clip_id)
+        approved_val = ap.get("approved") if ap is not None else None
+        note_val = str(ap.get("note") or "") if ap is not None else ""
+        status = get_autoshorts_candidate_artifacts(video_path, clip_id)
+        rows.append(
+            {
+                "clip_id": clip_id,
+                "approved": approved_val,
+                "note": note_val,
+                "start": clip.get("start"),
+                "end": clip.get("end"),
+                "duration": clip.get("duration"),
+                "hook_text": clip.get("hook_text"),
+                "viral_score": clip.get("viral_score"),
+                "reason": clip.get("reason"),
+                "raw_clip_exists": bool(status.get("artifacts", {}).get("raw_clip", {}).get("exists")),
+                "final_clip_exists": bool(status.get("artifacts", {}).get("final_clip", {}).get("exists")),
+                "preview_image_exists": bool(status.get("artifacts", {}).get("preview_image", {}).get("exists")),
+            }
+        )
+    return rows
+
+
+def get_autoshorts_approval_summary(video_path: str) -> Dict[str, Any]:
+    rows = build_autoshorts_review_rows(video_path)
+    approved = sum(1 for r in rows if r.get("approved") is True)
+    rejected = sum(1 for r in rows if r.get("approved") is False)
+    pending = sum(1 for r in rows if r.get("approved") is None)
+    return {
+        "ok": True,
+        "video": video_path,
+        "summary": {
+            "total_candidates": len(rows),
+            "approved": approved,
+            "rejected": rejected,
+            "pending": pending,
+        },
+    }
+
+
+def export_autoshorts_approval_report(video_path: str, format: str = "json") -> Dict[str, Any]:
+    fmt = str(format or "json").strip().lower()
+    if fmt not in {"json", "csv"}:
+        raise ValueError("unsupported_report_format")
+    status = get_autoshorts_status()
+    if not status["installed"]:
+        raise FileNotFoundError("skill_not_installed")
+    skill_root = Path(status["skill_path"])
+    input_dir = _resolve_input_folder(skill_root)
+    output_dir = _resolve_output_folder(skill_root)
+    src = _resolve_video_path(video_path, input_dir)
+    slug = _normalize_video_slug(src)
+    rows = build_autoshorts_review_rows(str(src))
+    summary = get_autoshorts_approval_summary(str(src))["summary"]
+    out_dir = (output_dir / slug).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    json_path = (out_dir / "approval_report.json").resolve()
+    payload = {
+        "video": str(src),
+        "slug": slug,
+        "generated_at": _now_iso(),
+        "summary": summary,
+        "rows": rows,
+    }
+    json_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    csv_path = None
+    if fmt == "csv":
+        csv_path = (out_dir / "approval_report.csv").resolve()
+        fieldnames = [
+            "clip_id", "approved", "note", "start", "end", "duration",
+            "hook_text", "viral_score", "reason",
+            "raw_clip_exists", "final_clip_exists", "preview_image_exists",
+        ]
+        with csv_path.open("w", newline="", encoding="utf-8") as fh:
+            writer = csv.DictWriter(fh, fieldnames=fieldnames)
+            writer.writeheader()
+            writer.writerows(rows)
+    return {
+        "ok": True,
+        "video": str(src),
+        "summary": summary,
+        "format": fmt,
+        "report_path": str(csv_path if fmt == "csv" else json_path),
+        "json_report_path": str(json_path),
+        "csv_report_path": str(csv_path) if csv_path else None,
+        "rows_count": len(rows),
     }
 
 

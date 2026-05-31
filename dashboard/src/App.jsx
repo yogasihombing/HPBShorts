@@ -264,6 +264,8 @@ function App() {
   const [autoshortsCandidateArtifacts, setAutoshortsCandidateArtifacts] = useState(null);
   const [autoshortsApprovals, setAutoshortsApprovals] = useState({});
   const [autoshortsApprovalFilter, setAutoshortsApprovalFilter] = useState('all');
+  const [autoshortsApprovalSummary, setAutoshortsApprovalSummary] = useState(null);
+  const [autoshortsApprovalReportPath, setAutoshortsApprovalReportPath] = useState('');
   const [selectedResultClips, setSelectedResultClips] = useState({});
   const [batchActionLoading, setBatchActionLoading] = useState(false);
   const [batchActionMessage, setBatchActionMessage] = useState('');
@@ -294,6 +296,8 @@ function App() {
   useEffect(() => {
     setAutoshortsApprovals({});
     setAutoshortsApprovalFilter('all');
+    setAutoshortsApprovalSummary(null);
+    setAutoshortsApprovalReportPath('');
   }, [autoshortsSelectedVideo]);
 
   // Sync state for original video playback
@@ -396,6 +400,7 @@ function App() {
         setAutoshortsClipCandidates(data);
         setAutoshortsSelectedCandidate(null);
         await loadAutoshortsApprovals();
+        await loadAutoshortsApprovalSummary();
       }
     } catch (e) {
       setAutoshortsError(e.message || 'gagal membaca artifact');
@@ -544,8 +549,48 @@ function App() {
         throw new Error(err?.detail || 'gagal simpan approvals');
       }
       await loadAutoshortsApprovals();
+      await loadAutoshortsApprovalSummary();
     } catch (e) {
       setAutoshortsError(e.message || 'gagal simpan approvals');
+    } finally {
+      setAutoshortsLoading(false);
+    }
+  };
+
+  const loadAutoshortsApprovalSummary = async () => {
+    if (!autoshortsSelectedVideo) return;
+    try {
+      const res = await fetch(getApiUrl(`/api/autoshorts/approval-summary?video_path=${encodeURIComponent(autoshortsSelectedVideo)}`));
+      if (!res.ok) return;
+      const data = await res.json();
+      setAutoshortsApprovalSummary(data?.summary || null);
+    } catch (_) {
+      // non-blocking
+    }
+  };
+
+  const exportAutoshortsApprovalReport = async () => {
+    if (!autoshortsSelectedVideo) {
+      setAutoshortsError('Pilih video input terlebih dahulu.');
+      return;
+    }
+    setAutoshortsLoading(true);
+    setAutoshortsError('');
+    try {
+      const res = await fetch(getApiUrl('/api/autoshorts/approval-report'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ video_path: autoshortsSelectedVideo, format: 'json' }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(async () => ({ detail: await res.text() }));
+        throw new Error(err?.detail || 'gagal export approval report');
+      }
+      const data = await res.json();
+      setAutoshortsApprovalReportPath(data?.report_path || data?.json_report_path || '');
+      if (data?.summary) setAutoshortsApprovalSummary(data.summary);
+    } catch (e) {
+      setAutoshortsError(e.message || 'gagal export approval report');
     } finally {
       setAutoshortsLoading(false);
     }
@@ -1790,6 +1835,14 @@ function App() {
                     )}
                     {autoshortsClipCandidates && (
                       <div className="rounded-lg border border-white/10 p-2 space-y-2">
+                        {autoshortsApprovalSummary && (
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                            <div className="p-2 rounded border border-white/10 text-zinc-300">Total: <b>{autoshortsApprovalSummary.total_candidates ?? 0}</b></div>
+                            <div className="p-2 rounded border border-emerald-500/30 text-emerald-300">Approved: <b>{autoshortsApprovalSummary.approved ?? 0}</b></div>
+                            <div className="p-2 rounded border border-red-500/30 text-red-300">Rejected: <b>{autoshortsApprovalSummary.rejected ?? 0}</b></div>
+                            <div className="p-2 rounded border border-zinc-500/30 text-zinc-300">Pending: <b>{autoshortsApprovalSummary.pending ?? 0}</b></div>
+                          </div>
+                        )}
                         <div className="flex items-center justify-between gap-2">
                           <p className="text-xs text-zinc-300">Clip Candidates</p>
                           <div className="flex items-center gap-2">
@@ -1806,8 +1859,19 @@ function App() {
                             <button onClick={saveAutoshortsApprovals} className="px-2 py-1 text-[11px] rounded border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/10">
                               Save Approvals
                             </button>
+                            <button onClick={exportAutoshortsApprovalReport} className="px-2 py-1 text-[11px] rounded border border-cyan-500/30 text-cyan-300 hover:bg-cyan-500/10">
+                              Export Approval Report
+                            </button>
                           </div>
                         </div>
+                        {autoshortsApprovalReportPath && (
+                          <div className="text-[11px] text-zinc-400 border border-white/5 rounded px-2 py-1 flex items-center justify-between gap-2">
+                            <span className="truncate">Report: {autoshortsApprovalReportPath}</span>
+                            <button onClick={() => navigator.clipboard.writeText(autoshortsApprovalReportPath)} className="text-zinc-500 hover:text-white shrink-0" title="Copy path">
+                              <Copy size={12} />
+                            </button>
+                          </div>
+                        )}
                         {!autoshortsClipCandidates?.ok && (
                           <p className="text-xs text-amber-300">Clip candidates belum tersedia: {autoshortsClipCandidates?.reason || 'unknown'}</p>
                         )}

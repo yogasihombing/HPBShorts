@@ -16,7 +16,9 @@ from ...schemas.ai_video import (
 from ...services import ai_video_service
 from ...services.autoshorts_skill_adapter import (
     bulk_update_autoshorts_approvals,
+    export_autoshorts_approval_report,
     get_autoshorts_candidate_artifacts,
+    get_autoshorts_approval_summary,
     get_autoshorts_status,
     list_autoshorts_artifacts,
     read_autoshorts_approvals,
@@ -331,6 +333,27 @@ async def autoshorts_approvals_bulk(request: Request):
         raise _map_autoshorts_candidate_error(exc)
 
 
+@router.get("/api/autoshorts/approval-summary")
+async def autoshorts_approval_summary(video_path: str):
+    try:
+        return get_autoshorts_approval_summary(video_path=video_path)
+    except (ValueError, PermissionError, FileNotFoundError, RuntimeError) as exc:
+        raise _map_autoshorts_candidate_error(exc)
+
+
+@router.post("/api/autoshorts/approval-report")
+async def autoshorts_approval_report(request: Request):
+    body = await request.json()
+    video_path = str(body.get("video_path") or "").strip()
+    fmt = str(body.get("format") or "json").strip().lower()
+    if not video_path:
+        raise HTTPException(status_code=422, detail="video_path wajib diisi")
+    try:
+        return export_autoshorts_approval_report(video_path=video_path, format=fmt)
+    except (ValueError, PermissionError, FileNotFoundError, RuntimeError) as exc:
+        raise _map_autoshorts_candidate_error(exc)
+
+
 def _extract_candidate_body(payload: dict) -> tuple[str, str]:
     video_path = str(payload.get("video_path") or "").strip()
     clip_id = str(payload.get("clip_id") or "").strip()
@@ -365,6 +388,8 @@ def _map_autoshorts_candidate_error(exc: Exception) -> HTTPException:
         return HTTPException(status_code=422, detail="approval item tidak valid")
     if msg == "note_too_long":
         return HTTPException(status_code=400, detail="note terlalu panjang (maks 500 karakter)")
+    if msg == "unsupported_report_format":
+        return HTTPException(status_code=400, detail="format report tidak didukung")
     if msg == "clip_range_missing":
         return HTTPException(status_code=422, detail="clip candidate tidak punya start/end valid")
     if msg == "raw_clip_not_found":
