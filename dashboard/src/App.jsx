@@ -251,6 +251,9 @@ function App() {
   const [autoshortsLoading, setAutoshortsLoading] = useState(false);
   const [autoshortsError, setAutoshortsError] = useState('');
   const [autoshortsPreflight, setAutoshortsPreflight] = useState(null);
+  const [autoshortsLocalPath, setAutoshortsLocalPath] = useState('');
+  const [autoshortsOverwrite, setAutoshortsOverwrite] = useState(false);
+  const [autoshortsInputVideos, setAutoshortsInputVideos] = useState([]);
   const [selectedResultClips, setSelectedResultClips] = useState({});
   const [batchActionLoading, setBatchActionLoading] = useState(false);
   const [batchActionMessage, setBatchActionMessage] = useState('');
@@ -346,6 +349,57 @@ function App() {
       });
     } catch (e) {
       setAutoshortsError(e.message || 'gagal menjalankan command');
+    } finally {
+      setAutoshortsLoading(false);
+    }
+  };
+
+  const fetchAutoshortsInputVideos = async () => {
+    setAutoshortsLoading(true);
+    setAutoshortsError('');
+    try {
+      const res = await fetch(getApiUrl('/api/autoshorts/input-videos'));
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      setAutoshortsInputVideos(Array.isArray(data.videos) ? data.videos : []);
+    } catch (e) {
+      setAutoshortsError(e.message || 'gagal membaca input videos');
+    } finally {
+      setAutoshortsLoading(false);
+    }
+  };
+
+  const importAutoshortsVideo = async () => {
+    if (!autoshortsLocalPath.trim()) {
+      setAutoshortsError('path video lokal wajib diisi');
+      return;
+    }
+    setAutoshortsLoading(true);
+    setAutoshortsError('');
+    try {
+      const res = await fetch(getApiUrl('/api/autoshorts/import-video'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          source_path: autoshortsLocalPath.trim(),
+          overwrite: autoshortsOverwrite,
+        }),
+      });
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(text);
+      }
+      const data = await res.json();
+      setAutoshortsPreflight({
+        ok: true,
+        checks: { import: true },
+        missing_env: [],
+        safe_to_run: autoshortsStatus?.safe_to_run || false,
+        import_result: data,
+      });
+      await fetchAutoshortsInputVideos();
+    } catch (e) {
+      setAutoshortsError(e.message || 'gagal import video');
     } finally {
       setAutoshortsLoading(false);
     }
@@ -1417,6 +1471,27 @@ function App() {
                       <button onClick={() => runAutoshortsSafeCommand('list-processed')} className="px-3 py-1.5 text-xs rounded border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/10">
                         Dry-run list-processed
                       </button>
+                      <button onClick={fetchAutoshortsInputVideos} className="px-3 py-1.5 text-xs rounded border border-white/15 text-zinc-200 hover:bg-white/5">
+                        Refresh Input Videos
+                      </button>
+                    </div>
+
+                    <div className="rounded-lg border border-white/10 p-3 space-y-2">
+                      <p className="text-xs text-zinc-400">Import video lokal ke folder input AutoShorts (copy only, source tidak dipindah).</p>
+                      <input
+                        type="text"
+                        value={autoshortsLocalPath}
+                        onChange={(e) => setAutoshortsLocalPath(e.target.value)}
+                        placeholder="/path/ke/video.mp4"
+                        className="w-full bg-black/40 border border-white/10 rounded px-2 py-1.5 text-xs text-white"
+                      />
+                      <label className="flex items-center gap-2 text-xs text-zinc-400">
+                        <input type="checkbox" checked={autoshortsOverwrite} onChange={(e) => setAutoshortsOverwrite(e.target.checked)} />
+                        Overwrite jika file nama sama sudah ada
+                      </label>
+                      <button onClick={importAutoshortsVideo} className="px-3 py-1.5 text-xs rounded border border-blue-500/30 text-blue-300 hover:bg-blue-500/10">
+                        Import Video
+                      </button>
                     </div>
 
                     {autoshortsLoading && <p className="text-xs text-zinc-500">Memeriksa skill...</p>}
@@ -1436,6 +1511,21 @@ function App() {
                     )}
                     {autoshortsPreflight && (
                       <pre className="text-[11px] text-zinc-400 bg-black/30 border border-white/10 rounded p-2 overflow-x-auto">{JSON.stringify(autoshortsPreflight, null, 2)}</pre>
+                    )}
+                    {autoshortsInputVideos.length > 0 && (
+                      <div className="rounded-lg border border-white/10 p-2">
+                        <p className="text-xs text-zinc-400 mb-2">Input videos ({autoshortsInputVideos.length})</p>
+                        <div className="space-y-1 max-h-40 overflow-y-auto custom-scrollbar">
+                          {autoshortsInputVideos.slice(0, 20).map((v) => (
+                            <div key={v.path} className="text-[11px] text-zinc-400 border border-white/5 rounded px-2 py-1">
+                              <div className="truncate">{v.name}</div>
+                              <div className="text-zinc-600">
+                                {v.width && v.height ? `${v.width}x${v.height}` : 'no-resolution'} • {v.duration_sec ?? '-'}s • {v.vertical_ok === false ? 'not-vertical' : v.vertical_ok === true ? 'vertical-ok' : 'unknown'}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
                     )}
                   </div>
                 </div>

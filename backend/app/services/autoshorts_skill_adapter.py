@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Tuple
 
 
 SAFE_COMMANDS = {"pick", "list-processed"}
+SUPPORTED_VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv", ".m4v", ".webm"}
 KNOWN_COMMANDS = [
     "pick",
     "transcribe",
@@ -49,6 +50,95 @@ def _get_int(name: str, default: int) -> int:
 def _skill_path() -> Path:
     raw = os.environ.get("AUTOSHORTS_PATH", "external/skill-autoshorts")
     return Path(raw).expanduser()
+
+
+def _safe_filename(name: str) -> str:
+    base = Path(str(name or "")).name
+    cleaned = re.sub(r"[^A-Za-z0-9._\- ]+", "_", base).strip().replace(" ", "_")
+    cleaned = cleaned.lstrip(".")
+    return cleaned or "video.mp4"
+
+
+def _resolve_input_folder(skill_root: Path) -> Path:
+    env_values = _read_skill_env_file(skill_root / ".env")
+    raw = env_values.get("INPUT_FOLDER")
+    if raw:
+        candidate = Path(raw).expanduser()
+        if not candidate.is_absolute():
+            candidate = (skill_root / candidate).resolve()
+        return candidate
+    return skill_root / "input"
+
+
+def _probe_video_metadata(path: Path) -> Dict[str, Any]:
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        return {
+            "ffprobe_available": False,
+            "duration_sec": None,
+            "width": None,
+            "height": None,
+            "vertical_ok": None,
+            "warning": "ffprobe_not_available",
+        }
+    cmd = [
+        ffprobe,
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=width,height",
+        "-show_entries",
+        "format=duration",
+        "-of",
+        "json",
+        str(path),
+    ]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+        if proc.returncode != 0:
+            return {
+                "ffprobe_available": True,
+                "duration_sec": None,
+                "width": None,
+                "height": None,
+                "vertical_ok": None,
+                "warning": "ffprobe_failed",
+            }
+        import json
+
+        payload = json.loads(proc.stdout or "{}")
+        streams = payload.get("streams") or []
+        stream = streams[0] if streams else {}
+        width = int(stream.get("width") or 0) or None
+        height = int(stream.get("height") or 0) or None
+        duration_raw = payload.get("format", {}).get("duration")
+        duration = None
+        try:
+            duration = round(float(duration_raw), 3) if duration_raw is not None else None
+        except Exception:
+            duration = None
+        vertical_ok = None
+        if width and height:
+            vertical_ok = (height >= width)
+        return {
+            "ffprobe_available": True,
+            "duration_sec": duration,
+            "width": width,
+            "height": height,
+            "vertical_ok": vertical_ok,
+            "warning": None if (vertical_ok is None or vertical_ok) else "video_not_vertical_9_16_expected",
+        }
+    except Exception:
+        return {
+            "ffprobe_available": True,
+            "duration_sec": None,
+            "width": None,
+            "height": None,
+            "vertical_ok": None,
+            "warning": "ffprobe_exception",
+        }
 
 
 def _read_skill_env_file(env_path: Path) -> Dict[str, str]:
@@ -115,6 +205,70 @@ def get_autoshorts_status() -> Dict[str, Any]:
         "safe_to_run": safe_to_run,
         "allow_publish": _get_bool("AUTOSHORTS_ALLOW_PUBLISH", False),
         "timeout_sec": _get_int("AUTOSHORTS_TIMEOUT_SEC", 120),
+    }
+
+
+def list_autoshorts_input_videos() -> Dict[str, Any]:
+    status = get_autoshorts_status()
+    skill_root = Path(status["skill_path"])
+    input_dir = _resolve_input_folder(skill_root)
+    files: List[Dict[str, Any]] = []
+    if input_dir.exists() and input_dir.is_dir():
+        for p in sorted(input_dir.iterdir(), key=lambda x: x.stat().st_mtime, reverse=True):
+            if not p.is_file():
+                continue
+            if p.suffix.lower() not in SUPPORTED_VIDEO_EXTENSIONS:
+                continue
+            probe = _probe_video_metadata(p)
+            files.append(
+                {
+                    "name": p.name,
+                    "path": str(p),
+                    "size_bytes": p.stat().st_size,
+                    "modified_at": int(p.stat().st_mtime),
+                    **probe,
+                }
+            )
+    return {
+        "input_folder": str(input_dir),
+        "supported_extensions": sorted(SUPPORTED_VIDEO_EXTENSIONS),
+        "count": len(files),
+        "videos": files,
+    }
+
+
+def import_video_to_autoshorts_input(source_path: str, overwrite: bool = False) -> Dict[str, Any]:
+    src = Path(str(source_path or "")).expanduser().resolve()
+    if not src.exists() or not src.is_file():
+        raise FileNotFoundError("source_not_found")
+    ext = src.suffix.lower()
+    if ext not in SUPPORTED_VIDEO_EXTENSIONS:
+        raise ValueError("unsupported_extension")
+
+    status = get_autoshorts_status()
+    skill_root = Path(status["skill_path"])
+    if not skill_root.exists():
+        raise FileNotFoundError("skill_not_installed")
+    input_dir = _resolve_input_folder(skill_root)
+    input_dir.mkdir(parents=True, exist_ok=True)
+
+    safe_name = _safe_filename(src.name)
+    dst = (input_dir / safe_name).resolve()
+    if not str(dst).startswith(str(input_dir.resolve())):
+        raise ValueError("path_traversal_blocked")
+    if dst.exists() and not overwrite:
+        raise FileExistsError("destination_exists")
+    shutil.copy2(src, dst)
+
+    probe = _probe_video_metadata(dst)
+    return {
+        "ok": True,
+        "copied": True,
+        "source_path": str(src),
+        "destination_path": str(dst),
+        "filename": safe_name,
+        "overwrite": bool(overwrite),
+        **probe,
     }
 
 
@@ -189,4 +343,3 @@ def run_autoshorts_command(command: str, args: Dict[str, Any] | None = None, dry
         "stdout": sanitize_autoshorts_output(proc.stdout),
         "stderr": sanitize_autoshorts_output(proc.stderr),
     }
-

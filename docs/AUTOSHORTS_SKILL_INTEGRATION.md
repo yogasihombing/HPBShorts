@@ -53,9 +53,31 @@ ffmpeg -version
 - `GET /api/autoshorts/status`
 - `POST /api/autoshorts/preflight`
 - `POST /api/autoshorts/run`
+- `GET /api/autoshorts/input-videos`
+- `POST /api/autoshorts/import-video`
 
 `/api/autoshorts/run` default aman dengan `dry_run=true`.
 Command publish diblokir jika `AUTOSHORTS_ALLOW_PUBLISH=false`.
+
+## AutoShorts Bridge Phase 1
+Bridge phase 1 menambahkan import video lokal dari project utama ke folder input skill:
+
+- copy only (tidak pernah move/delete source file)
+- ekstensi didukung: `.mp4`, `.mov`, `.mkv`, `.m4v`, `.webm`
+- sanitize filename + block path traversal
+- jika `ffprobe` tersedia, backend mengembalikan:
+  - `duration_sec`
+  - `width`
+  - `height`
+  - `vertical_ok`
+- jika tidak 9:16 (bukan vertical), sistem hanya warning (tidak blok import)
+
+Contoh import:
+```bash
+curl -X POST http://localhost:8000/api/autoshorts/import-video \
+  -H "Content-Type: application/json" \
+  -d '{"source_path":"/absolute/path/video.mp4","overwrite":false}'
+```
 
 ## Jalankan CLI Manual (Aman)
 ```bash

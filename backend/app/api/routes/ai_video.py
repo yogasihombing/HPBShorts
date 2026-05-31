@@ -15,6 +15,8 @@ from ...schemas.ai_video import (
 from ...services import ai_video_service
 from ...services.autoshorts_skill_adapter import (
     get_autoshorts_status,
+    import_video_to_autoshorts_input,
+    list_autoshorts_input_videos,
     run_autoshorts_command,
     run_autoshorts_preflight,
 )
@@ -160,3 +162,31 @@ async def autoshorts_run(request: Request):
         if msg == "python_not_found":
             raise HTTPException(status_code=422, detail="python runtime not available for autoshorts skill")
         raise HTTPException(status_code=422, detail="autoshorts preflight failed")
+
+
+@router.get("/api/autoshorts/input-videos")
+async def autoshorts_input_videos():
+    return list_autoshorts_input_videos()
+
+
+@router.post("/api/autoshorts/import-video")
+async def autoshorts_import_video(request: Request):
+    body = await request.json()
+    source_path = str(body.get("source_path") or "").strip()
+    overwrite = bool(body.get("overwrite", False))
+    if not source_path:
+        raise HTTPException(status_code=422, detail="source_path wajib diisi")
+    try:
+        return import_video_to_autoshorts_input(source_path=source_path, overwrite=overwrite)
+    except FileNotFoundError as exc:
+        msg = str(exc)
+        if msg == "skill_not_installed":
+            raise HTTPException(status_code=422, detail="autoshorts skill not installed")
+        raise HTTPException(status_code=404, detail="source file not found")
+    except FileExistsError:
+        raise HTTPException(status_code=409, detail="destination file already exists (set overwrite=true)")
+    except ValueError as exc:
+        msg = str(exc)
+        if msg == "unsupported_extension":
+            raise HTTPException(status_code=400, detail="unsupported file extension")
+        raise HTTPException(status_code=400, detail="invalid import path")
