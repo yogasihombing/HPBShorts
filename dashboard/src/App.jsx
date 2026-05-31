@@ -247,6 +247,10 @@ function App() {
 
   const [sessionRecovered, setSessionRecovered] = useState(false);
   const [showScheduleWeek, setShowScheduleWeek] = useState(false);
+  const [autoshortsStatus, setAutoshortsStatus] = useState(null);
+  const [autoshortsLoading, setAutoshortsLoading] = useState(false);
+  const [autoshortsError, setAutoshortsError] = useState('');
+  const [autoshortsPreflight, setAutoshortsPreflight] = useState(null);
   const [selectedResultClips, setSelectedResultClips] = useState({});
   const [batchActionLoading, setBatchActionLoading] = useState(false);
   const [batchActionMessage, setBatchActionMessage] = useState('');
@@ -287,6 +291,64 @@ function App() {
 
   const handleClipPause = () => {
     setIsSyncedPlaying(false);
+  };
+
+  const fetchAutoshortsStatus = async () => {
+    setAutoshortsLoading(true);
+    setAutoshortsError('');
+    try {
+      const res = await fetch(getApiUrl('/api/autoshorts/status'));
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      setAutoshortsStatus(data);
+    } catch (e) {
+      setAutoshortsError(e.message || 'gagal membaca status skill');
+    } finally {
+      setAutoshortsLoading(false);
+    }
+  };
+
+  const runAutoshortsPreflight = async () => {
+    setAutoshortsLoading(true);
+    setAutoshortsError('');
+    try {
+      const res = await fetch(getApiUrl('/api/autoshorts/preflight'), { method: 'POST' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      setAutoshortsPreflight(data);
+    } catch (e) {
+      setAutoshortsError(e.message || 'gagal preflight skill');
+    } finally {
+      setAutoshortsLoading(false);
+    }
+  };
+
+  const runAutoshortsSafeCommand = async (command) => {
+    setAutoshortsLoading(true);
+    setAutoshortsError('');
+    try {
+      const res = await fetch(getApiUrl('/api/autoshorts/run'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ command, args: {}, dry_run: true }),
+      });
+      if (!res.ok) {
+        const err = await res.text();
+        throw new Error(err);
+      }
+      const data = await res.json();
+      setAutoshortsPreflight({
+        ok: !!data.ok,
+        checks: { dry_run: true },
+        missing_env: autoshortsStatus?.missing_env || [],
+        safe_to_run: autoshortsStatus?.safe_to_run || false,
+        command_preview: data.command,
+      });
+    } catch (e) {
+      setAutoshortsError(e.message || 'gagal menjalankan command');
+    } finally {
+      setAutoshortsLoading(false);
+    }
   };
 
   const toggleResultClipSelect = (clipIndex) => {
@@ -1333,6 +1395,48 @@ function App() {
                       <Check size={16} className="text-emerald-400 shrink-0 mt-0.5" />
                       <span>Publikasi otomatis ke TikTok, Reels & YouTube Shorts</span>
                     </div>
+                  </div>
+
+                  <div className="rounded-xl border border-white/10 bg-black/20 p-4 space-y-3">
+                    <p className="text-xs text-zinc-400">
+                      Skill ini mengasumsikan video sudah vertical 9:16 dan tidak membakar subtitle.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button onClick={fetchAutoshortsStatus} className="px-3 py-1.5 text-xs rounded border border-white/15 text-zinc-200 hover:bg-white/5">
+                        Check Skill Status
+                      </button>
+                      <button onClick={runAutoshortsPreflight} className="px-3 py-1.5 text-xs rounded border border-white/15 text-zinc-200 hover:bg-white/5">
+                        Run Preflight
+                      </button>
+                      <button onClick={() => navigator.clipboard.writeText('external/skill-autoshorts')} className="px-3 py-1.5 text-xs rounded border border-white/15 text-zinc-200 hover:bg-white/5">
+                        Copy Local Path
+                      </button>
+                      <button onClick={() => runAutoshortsSafeCommand('pick')} className="px-3 py-1.5 text-xs rounded border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/10">
+                        Dry-run pick
+                      </button>
+                      <button onClick={() => runAutoshortsSafeCommand('list-processed')} className="px-3 py-1.5 text-xs rounded border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/10">
+                        Dry-run list-processed
+                      </button>
+                    </div>
+
+                    {autoshortsLoading && <p className="text-xs text-zinc-500">Memeriksa skill...</p>}
+                    {autoshortsError && <p className="text-xs text-red-400">{autoshortsError}</p>}
+                    {autoshortsStatus && (
+                      <div className="grid sm:grid-cols-2 gap-2 text-xs">
+                        <div className="p-2 rounded border border-white/10">Installed: <b>{autoshortsStatus.installed ? 'Yes' : 'No'}</b></div>
+                        <div className="p-2 rounded border border-white/10">Configured: <b>{autoshortsStatus.missing_env?.length ? 'Missing env' : 'Ready'}</b></div>
+                        <div className="p-2 rounded border border-white/10">FFmpeg: <b>{autoshortsStatus.ffmpeg_available ? 'Available' : 'Missing'}</b></div>
+                        <div className="p-2 rounded border border-white/10">Venv: <b>{autoshortsStatus.venv_available ? 'Available' : 'Missing'}</b></div>
+                        <div className="p-2 rounded border border-white/10">Safe to run: <b>{autoshortsStatus.safe_to_run ? 'Yes' : 'No'}</b></div>
+                        <div className="p-2 rounded border border-white/10 truncate" title={autoshortsStatus.skill_path}>Path: <b>{autoshortsStatus.skill_path}</b></div>
+                      </div>
+                    )}
+                    {autoshortsStatus?.missing_env?.length > 0 && (
+                      <p className="text-xs text-amber-300">Missing env: {autoshortsStatus.missing_env.join(', ')}</p>
+                    )}
+                    {autoshortsPreflight && (
+                      <pre className="text-[11px] text-zinc-400 bg-black/30 border border-white/10 rounded p-2 overflow-x-auto">{JSON.stringify(autoshortsPreflight, null, 2)}</pre>
+                    )}
                   </div>
                 </div>
 

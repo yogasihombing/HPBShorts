@@ -2,7 +2,7 @@ import glob
 import os
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 
 from ...schemas.ai_video import (
     AiVideoGenerateRequest,
@@ -13,6 +13,11 @@ from ...schemas.ai_video import (
     HealthResponse,
 )
 from ...services import ai_video_service
+from ...services.autoshorts_skill_adapter import (
+    get_autoshorts_status,
+    run_autoshorts_command,
+    run_autoshorts_preflight,
+)
 from ...services.observability_metrics import get_observability_metrics_service
 from ...core.config import get_settings, is_truthy
 from ...core.security import require_admin
@@ -118,3 +123,40 @@ async def get_storage_usage_compat():
         "deleted_markers": deleted_markers,
         "updated_at": _now_iso(),
     }
+
+
+@router.get("/api/autoshorts/status")
+async def autoshorts_status():
+    return get_autoshorts_status()
+
+
+@router.post("/api/autoshorts/preflight")
+async def autoshorts_preflight():
+    return run_autoshorts_preflight()
+
+
+@router.post("/api/autoshorts/run")
+async def autoshorts_run(request: Request):
+    body = await request.json()
+    cmd = str(body.get("command") or "").strip().lower()
+    args = body.get("args") or {}
+    dry_run = bool(body.get("dry_run", True))
+    try:
+        result = run_autoshorts_command(command=cmd, args=args, dry_run=dry_run)
+        return result
+    except ValueError:
+        raise HTTPException(status_code=400, detail="invalid command")
+    except PermissionError as exc:
+        detail = str(exc)
+        if detail == "publish_blocked":
+            raise HTTPException(status_code=403, detail="publish command blocked by AUTOSHORTS_ALLOW_PUBLISH=false")
+        raise HTTPException(status_code=403, detail="command not allowed in safe mode")
+    except FileNotFoundError:
+        raise HTTPException(status_code=422, detail="autoshorts skill not installed")
+    except RuntimeError as exc:
+        msg = str(exc)
+        if msg == "skill_env_missing":
+            raise HTTPException(status_code=422, detail="autoshorts .env not found")
+        if msg == "python_not_found":
+            raise HTTPException(status_code=422, detail="python runtime not available for autoshorts skill")
+        raise HTTPException(status_code=422, detail="autoshorts preflight failed")

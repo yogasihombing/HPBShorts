@@ -47,6 +47,9 @@ curl -H "X-Admin-Api-Key: <ADMIN_API_KEY>" "http://localhost:8000/api/ops/health
 - Minimalkan packaging impact: publish tetap fallback field lama jika package kosong
 - Sembunyikan Monitoring (opsional cepat): nonaktifkan menu/tab di frontend build release berikutnya
 
+## Integrasi Skill AutoShorts (Opsional)
+- Dokumen setup lengkap: `docs/AUTOSHORTS_SKILL_INTEGRATION.md`
+
 ## Shutdown
 ```bash
 docker compose down
