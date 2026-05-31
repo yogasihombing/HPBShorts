@@ -20,6 +20,9 @@ from ...services.autoshorts_skill_adapter import (
     read_autoshorts_transcript,
     import_video_to_autoshorts_input,
     list_autoshorts_input_videos,
+    run_autoshorts_extract,
+    run_autoshorts_hook,
+    run_autoshorts_preview,
     run_autoshorts_command,
     run_autoshorts_preflight,
 )
@@ -261,3 +264,78 @@ async def autoshorts_clips(video_path: str, limit: int = 20):
         if str(exc) == "skill_not_installed":
             raise HTTPException(status_code=422, detail="autoshorts skill not installed")
         raise HTTPException(status_code=404, detail="video_path tidak ditemukan")
+
+
+def _extract_candidate_body(payload: dict) -> tuple[str, str]:
+    video_path = str(payload.get("video_path") or "").strip()
+    clip_id = str(payload.get("clip_id") or "").strip()
+    if not video_path:
+        raise HTTPException(status_code=422, detail="video_path wajib diisi")
+    if not clip_id:
+        raise HTTPException(status_code=422, detail="clip_id wajib diisi")
+    return video_path, clip_id
+
+
+def _map_autoshorts_candidate_error(exc: Exception) -> HTTPException:
+    msg = str(exc)
+    if msg == "video_path_required":
+        return HTTPException(status_code=422, detail="video_path wajib diisi")
+    if msg == "clip_id_required":
+        return HTTPException(status_code=422, detail="clip_id wajib diisi")
+    if msg == "unsupported_extension":
+        return HTTPException(status_code=400, detail="unsupported file extension")
+    if msg == "video_outside_input_folder":
+        return HTTPException(status_code=403, detail="video_path harus berada di folder input autoshorts")
+    if msg == "video_path_not_found":
+        return HTTPException(status_code=404, detail="video_path tidak ditemukan")
+    if msg == "clip_id_not_found":
+        return HTTPException(status_code=404, detail="clip_id tidak ditemukan di clips.json")
+    if msg == "clips_not_found":
+        return HTTPException(status_code=422, detail="clips.json belum tersedia, jalankan analyze dulu")
+    if msg == "clips_malformed_json":
+        return HTTPException(status_code=422, detail="clips.json tidak valid")
+    if msg == "clip_range_missing":
+        return HTTPException(status_code=422, detail="clip candidate tidak punya start/end valid")
+    if msg == "raw_clip_not_found":
+        return HTTPException(status_code=422, detail="raw clip belum ada, jalankan extract dulu")
+    if msg == "final_clip_not_found":
+        return HTTPException(status_code=422, detail="final clip belum ada, jalankan hook dulu")
+    if msg == "skill_not_installed":
+        return HTTPException(status_code=422, detail="autoshorts skill not installed")
+    if msg == "skill_env_missing":
+        return HTTPException(status_code=422, detail="autoshorts .env not found")
+    if msg == "python_not_found":
+        return HTTPException(status_code=422, detail="python runtime not available for autoshorts skill")
+    if msg.startswith("command_timeout:"):
+        return HTTPException(status_code=408, detail="autoshorts command timeout")
+    return HTTPException(status_code=422, detail="autoshorts candidate action failed")
+
+
+@router.post("/api/autoshorts/extract")
+async def autoshorts_extract(request: Request):
+    body = await request.json()
+    video_path, clip_id = _extract_candidate_body(body)
+    try:
+        return run_autoshorts_extract(video_path=video_path, clip_id=clip_id)
+    except (ValueError, PermissionError, FileNotFoundError, RuntimeError, TimeoutError) as exc:
+        raise _map_autoshorts_candidate_error(exc)
+
+
+@router.post("/api/autoshorts/hook")
+async def autoshorts_hook(request: Request):
+    body = await request.json()
+    video_path, clip_id = _extract_candidate_body(body)
+    try:
+        return run_autoshorts_hook(video_path=video_path, clip_id=clip_id)
+    except (ValueError, PermissionError, FileNotFoundError, RuntimeError, TimeoutError) as exc:
+        raise _map_autoshorts_candidate_error(exc)
+
+
+@router.post("/api/autoshorts/preview")
+async def autoshorts_preview(request: Request):
+    body = await request.json()
+    video_path, clip_id = _extract_candidate_body(body)
+    try:
+        return run_autoshorts_preview(video_path=video_path, clip_id=clip_id)
+    except (ValueError, PermissionError, FileNotFoundError, RuntimeError, TimeoutError) as exc:
+        raise _map_autoshorts_candidate_error(exc)

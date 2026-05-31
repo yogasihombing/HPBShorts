@@ -439,6 +439,194 @@ def read_autoshorts_clips(video_path: str, limit_clips: int = 20) -> Dict[str, A
     return {**info, "ok": True, "reason": None, "clips": out, "count": len(out), "limit": safe_limit}
 
 
+def _run_skill_cli(command_line: List[str], skill_root: Path) -> Dict[str, Any]:
+    timeout_sec = _get_int("AUTOSHORTS_TIMEOUT_SEC", 120)
+    try:
+        proc = subprocess.run(
+            command_line,
+            cwd=str(skill_root),
+            capture_output=True,
+            text=True,
+            timeout=timeout_sec,
+            env={**os.environ},
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise TimeoutError(f"command_timeout:{timeout_sec}") from exc
+    return {
+        "ok": proc.returncode == 0,
+        "stdout": sanitize_autoshorts_output(proc.stdout),
+        "stderr": sanitize_autoshorts_output(proc.stderr),
+        "returncode": proc.returncode,
+    }
+
+
+def _resolve_action_context(video_path: str) -> Tuple[Path, Path, Path, Path, str]:
+    status = get_autoshorts_status()
+    if not status["installed"]:
+        raise FileNotFoundError("skill_not_installed")
+    if not status["env_available"]:
+        raise RuntimeError("skill_env_missing")
+    skill_root = Path(status["skill_path"])
+    input_dir = _resolve_input_folder(skill_root)
+    output_dir = _resolve_output_folder(skill_root)
+    src = _resolve_video_path(video_path, input_dir)
+    slug = _normalize_video_slug(src)
+    return skill_root, input_dir, output_dir, src, slug
+
+
+def _candidate_paths(output_dir: Path, slug: str, clip_id: Any) -> Dict[str, Path]:
+    clip_num = str(clip_id).strip()
+    base_dir = (output_dir / slug).resolve()
+    return {
+        "base_dir": base_dir,
+        "raw_clip": (base_dir / f"clip_{clip_num}_raw.mp4").resolve(),
+        "final_clip": (base_dir / f"clip_{clip_num}_final.mp4").resolve(),
+        "preview_image": (base_dir / f"preview_clip_{clip_num}_final.png").resolve(),
+    }
+
+
+def read_autoshorts_clip_candidate(video_path: str, clip_id: Any) -> Dict[str, Any]:
+    if clip_id is None or str(clip_id).strip() == "":
+        raise ValueError("clip_id_required")
+    clips_data = read_autoshorts_clips(video_path, limit_clips=500)
+    if not clips_data.get("ok"):
+        reason = clips_data.get("reason") or "clips_not_ready"
+        raise RuntimeError(reason)
+    target = str(clip_id).strip()
+    candidate = next((c for c in clips_data.get("clips", []) if str(c.get("id")) == target), None)
+    if candidate is None:
+        raise FileNotFoundError("clip_id_not_found")
+    if candidate.get("start") is None or candidate.get("end") is None:
+        raise RuntimeError("clip_range_missing")
+    return {
+        "video_path": clips_data.get("video_path"),
+        "slug": clips_data.get("slug"),
+        "candidate": candidate,
+    }
+
+
+def run_autoshorts_extract(video_path: str, clip_id: Any) -> Dict[str, Any]:
+    skill_root, _input_dir, output_dir, src, slug = _resolve_action_context(video_path)
+    candidate_info = read_autoshorts_clip_candidate(video_path, clip_id)
+    candidate = candidate_info["candidate"]
+    python_exec, _venv = _resolve_python_exec(skill_root)
+    if not python_exec:
+        raise RuntimeError("python_not_found")
+
+    paths = _candidate_paths(output_dir, slug, candidate["id"])
+    paths["base_dir"].mkdir(parents=True, exist_ok=True)
+    command_line = [
+        str(python_exec),
+        str(skill_root / "autoshorts.py"),
+        "extract",
+        str(src),
+        "--start",
+        str(candidate["start"]),
+        "--end",
+        str(candidate["end"]),
+        "--output",
+        str(paths["raw_clip"]),
+    ]
+    result = _run_skill_cli(command_line, skill_root)
+    return {
+        "ok": result["ok"],
+        "command": "extract",
+        "clip_id": candidate["id"],
+        "stdout": result["stdout"],
+        "stderr": result["stderr"],
+        "warnings": [],
+        "artifacts": [
+            {"type": "raw_clip", "path": str(paths["raw_clip"]), "exists": paths["raw_clip"].exists()},
+            {"type": "final_clip", "path": str(paths["final_clip"]), "exists": paths["final_clip"].exists()},
+            {"type": "preview_image", "path": str(paths["preview_image"]), "exists": paths["preview_image"].exists()},
+        ],
+    }
+
+
+def run_autoshorts_hook(video_path: str, clip_id: Any) -> Dict[str, Any]:
+    skill_root, _input_dir, output_dir, _src, slug = _resolve_action_context(video_path)
+    candidate_info = read_autoshorts_clip_candidate(video_path, clip_id)
+    candidate = candidate_info["candidate"]
+    python_exec, _venv = _resolve_python_exec(skill_root)
+    if not python_exec:
+        raise RuntimeError("python_not_found")
+
+    paths = _candidate_paths(output_dir, slug, candidate["id"])
+    if not paths["raw_clip"].exists():
+        raise FileNotFoundError("raw_clip_not_found")
+    hook_text = str(candidate.get("hook_text") or "").strip() or "Hook"
+    duration = candidate.get("duration")
+    if not isinstance(duration, (int, float)) or duration <= 0:
+        start = candidate.get("start")
+        end = candidate.get("end")
+        if isinstance(start, (int, float)) and isinstance(end, (int, float)):
+            duration = max(1.0, min(5.0, float(end) - float(start)))
+        else:
+            duration = 3.0
+
+    command_line = [
+        str(python_exec),
+        str(skill_root / "autoshorts.py"),
+        "hook",
+        str(paths["raw_clip"]),
+        "--text",
+        hook_text,
+        "--duration",
+        str(duration),
+        "--output",
+        str(paths["final_clip"]),
+    ]
+    result = _run_skill_cli(command_line, skill_root)
+    return {
+        "ok": result["ok"],
+        "command": "hook",
+        "clip_id": candidate["id"],
+        "stdout": result["stdout"],
+        "stderr": result["stderr"],
+        "warnings": [],
+        "artifacts": [
+            {"type": "raw_clip", "path": str(paths["raw_clip"]), "exists": paths["raw_clip"].exists()},
+            {"type": "final_clip", "path": str(paths["final_clip"]), "exists": paths["final_clip"].exists()},
+            {"type": "preview_image", "path": str(paths["preview_image"]), "exists": paths["preview_image"].exists()},
+        ],
+    }
+
+
+def run_autoshorts_preview(video_path: str, clip_id: Any) -> Dict[str, Any]:
+    skill_root, _input_dir, output_dir, _src, slug = _resolve_action_context(video_path)
+    candidate_info = read_autoshorts_clip_candidate(video_path, clip_id)
+    candidate = candidate_info["candidate"]
+    python_exec, _venv = _resolve_python_exec(skill_root)
+    if not python_exec:
+        raise RuntimeError("python_not_found")
+
+    paths = _candidate_paths(output_dir, slug, candidate["id"])
+    if not paths["final_clip"].exists():
+        raise FileNotFoundError("final_clip_not_found")
+    command_line = [
+        str(python_exec),
+        str(skill_root / "autoshorts.py"),
+        "preview",
+        str(paths["final_clip"]),
+        "--output",
+        str(paths["preview_image"]),
+    ]
+    result = _run_skill_cli(command_line, skill_root)
+    return {
+        "ok": result["ok"],
+        "command": "preview",
+        "clip_id": candidate["id"],
+        "stdout": result["stdout"],
+        "stderr": result["stderr"],
+        "warnings": [],
+        "artifacts": [
+            {"type": "raw_clip", "path": str(paths["raw_clip"]), "exists": paths["raw_clip"].exists()},
+            {"type": "final_clip", "path": str(paths["final_clip"]), "exists": paths["final_clip"].exists()},
+            {"type": "preview_image", "path": str(paths["preview_image"]), "exists": paths["preview_image"].exists()},
+        ],
+    }
+
+
 def run_autoshorts_command(command: str, args: Dict[str, Any] | None = None, dry_run: bool = True) -> Dict[str, Any]:
     args = args or {}
     cmd = str(command or "").strip().lower()
@@ -478,18 +666,7 @@ def run_autoshorts_command(command: str, args: Dict[str, Any] | None = None, dry
                 artifacts.append(str((output_dir / slug / "clips.json").resolve()))
         return {"ok": True, "dry_run": True, "command": cmd, "stdout": "", "stderr": "", "artifacts": artifacts, "argv": command_line}
 
-    timeout_sec = _get_int("AUTOSHORTS_TIMEOUT_SEC", 120)
-    try:
-        proc = subprocess.run(
-            command_line,
-            cwd=str(skill_root),
-            capture_output=True,
-            text=True,
-            timeout=timeout_sec,
-            env={**os.environ},
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise TimeoutError(f"command_timeout:{timeout_sec}") from exc
+    result = _run_skill_cli(command_line, skill_root)
 
     artifacts: List[str] = []
     if selected_video is not None:
@@ -501,12 +678,12 @@ def run_autoshorts_command(command: str, args: Dict[str, Any] | None = None, dry
         if clips.exists():
             artifacts.append(str(clips))
     return {
-        "ok": proc.returncode == 0,
+        "ok": result["ok"],
         "dry_run": False,
         "command": cmd,
         "argv": command_line,
-        "returncode": proc.returncode,
-        "stdout": sanitize_autoshorts_output(proc.stdout),
-        "stderr": sanitize_autoshorts_output(proc.stderr),
+        "returncode": result["returncode"],
+        "stdout": result["stdout"],
+        "stderr": result["stderr"],
         "artifacts": artifacts,
     }

@@ -259,6 +259,8 @@ function App() {
   const [autoshortsArtifacts, setAutoshortsArtifacts] = useState(null);
   const [autoshortsTranscript, setAutoshortsTranscript] = useState(null);
   const [autoshortsClipCandidates, setAutoshortsClipCandidates] = useState(null);
+  const [autoshortsSelectedCandidate, setAutoshortsSelectedCandidate] = useState(null);
+  const [autoshortsCandidateActionResult, setAutoshortsCandidateActionResult] = useState(null);
   const [selectedResultClips, setSelectedResultClips] = useState({});
   const [batchActionLoading, setBatchActionLoading] = useState(false);
   const [batchActionMessage, setBatchActionMessage] = useState('');
@@ -382,9 +384,44 @@ function App() {
       const data = await res.json();
       if (kind === 'artifacts') setAutoshortsArtifacts(data);
       if (kind === 'transcript') setAutoshortsTranscript(data);
-      if (kind === 'clips') setAutoshortsClipCandidates(data);
+      if (kind === 'clips') {
+        setAutoshortsClipCandidates(data);
+        setAutoshortsSelectedCandidate(null);
+      }
     } catch (e) {
       setAutoshortsError(e.message || 'gagal membaca artifact');
+    } finally {
+      setAutoshortsLoading(false);
+    }
+  };
+
+  const runAutoshortsCandidateAction = async (action) => {
+    if (!autoshortsSelectedVideo) {
+      setAutoshortsError('Pilih video input terlebih dahulu.');
+      return;
+    }
+    const selectedId = autoshortsSelectedCandidate?.id;
+    if (!selectedId) {
+      setAutoshortsError('Pilih candidate clip terlebih dahulu.');
+      return;
+    }
+    setAutoshortsLoading(true);
+    setAutoshortsError('');
+    setAutoshortsCandidateActionResult(null);
+    try {
+      const res = await fetch(getApiUrl(`/api/autoshorts/${action}`), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ video_path: autoshortsSelectedVideo, clip_id: selectedId }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(async () => ({ detail: await res.text() }));
+        throw new Error(err?.detail || `gagal ${action} candidate`);
+      }
+      const data = await res.json();
+      setAutoshortsCandidateActionResult(data);
+    } catch (e) {
+      setAutoshortsError(e.message || `gagal ${action} candidate`);
     } finally {
       setAutoshortsLoading(false);
     }
@@ -1641,6 +1678,54 @@ function App() {
                                 <div className="text-zinc-300">Hook: {clip.hook_text || '-'}</div>
                                 <div className="text-zinc-300">Score: {clip.viral_score ?? '-'}</div>
                                 <div className="text-zinc-400">Reason: {clip.reason || '-'}</div>
+                                <button
+                                  onClick={() => setAutoshortsSelectedCandidate(clip)}
+                                  className="mt-1 px-2 py-1 text-[10px] rounded border border-cyan-500/30 text-cyan-300 hover:bg-cyan-500/10"
+                                >
+                                  Select Candidate
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {autoshortsSelectedCandidate && (
+                      <div className="rounded-lg border border-cyan-500/30 p-2 space-y-2">
+                        <p className="text-xs text-cyan-300">Selected Candidate</p>
+                        <div className="text-[11px] text-zinc-300 space-y-1">
+                          <div>ID: {autoshortsSelectedCandidate.id}</div>
+                          <div>Start-End: {autoshortsSelectedCandidate.start ?? '-'}s - {autoshortsSelectedCandidate.end ?? '-'}s</div>
+                          <div>Duration: {autoshortsSelectedCandidate.duration ?? '-'}s</div>
+                          <div>Hook: {autoshortsSelectedCandidate.hook_text || '-'}</div>
+                          <div>Score: {autoshortsSelectedCandidate.viral_score ?? '-'}</div>
+                          <div>Reason: {autoshortsSelectedCandidate.reason || '-'}</div>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <button onClick={() => runAutoshortsCandidateAction('extract')} className="px-3 py-1.5 text-xs rounded border border-blue-500/30 text-blue-300 hover:bg-blue-500/10">
+                            Extract Candidate
+                          </button>
+                          <button onClick={() => runAutoshortsCandidateAction('hook')} className="px-3 py-1.5 text-xs rounded border border-purple-500/30 text-purple-300 hover:bg-purple-500/10">
+                            Add Hook Overlay
+                          </button>
+                          <button onClick={() => runAutoshortsCandidateAction('preview')} className="px-3 py-1.5 text-xs rounded border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/10">
+                            Generate Preview Frame
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    {autoshortsCandidateActionResult && (
+                      <div className="rounded-lg border border-white/10 p-2 space-y-2">
+                        <p className="text-xs text-zinc-300">Candidate Action Result</p>
+                        <pre className="text-[11px] text-zinc-400 bg-black/30 border border-white/10 rounded p-2 overflow-x-auto">{JSON.stringify(autoshortsCandidateActionResult, null, 2)}</pre>
+                        {(autoshortsCandidateActionResult?.artifacts || []).length > 0 && (
+                          <div className="space-y-1">
+                            {(autoshortsCandidateActionResult.artifacts || []).map((a, idx) => (
+                              <div key={`${a.type}-${idx}`} className="text-[11px] text-zinc-400 border border-white/5 rounded px-2 py-1 flex items-center justify-between gap-2">
+                                <span className="truncate">{a.type}: {a.path}</span>
+                                <button onClick={() => navigator.clipboard.writeText(a.path)} className="text-zinc-500 hover:text-white shrink-0" title="Copy path">
+                                  <Copy size={12} />
+                                </button>
                               </div>
                             ))}
                           </div>

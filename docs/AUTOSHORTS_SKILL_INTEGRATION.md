@@ -136,6 +136,40 @@ UI Agent AI menampilkan:
 - daftar segment transcript (`start`, `end`, `text`)
 - daftar kandidat clip (`id`, `start`, `end`, `duration`, `hook_text`, `viral_score`, `reason`)
 
+## AutoShorts Bridge Phase 4 (Manual Candidate Actions)
+Phase 4 menambah aksi manual berbasis kandidat dari `clips.json`:
+
+- `POST /api/autoshorts/extract`
+- `POST /api/autoshorts/hook`
+- `POST /api/autoshorts/preview`
+
+Payload:
+```json
+{
+  "video_path": "/abs/path/di/input/video.mp4",
+  "clip_id": 1
+}
+```
+
+Flow manual QA:
+1. Pilih video input.
+2. `View Clip Candidates`.
+3. Pilih satu candidate (`Select Candidate`).
+4. Jalankan `Extract Candidate`.
+5. Jalankan `Add Hook Overlay`.
+6. Jalankan `Generate Preview Frame`.
+
+Artifact path yang dihasilkan (per clip):
+- `output/<slug>/clip_<id>_raw.mp4`
+- `output/<slug>/clip_<id>_final.mp4`
+- `output/<slug>/preview_clip_<id>_final.png`
+
+Catatan:
+- Tetap **tidak ada publish** di phase ini.
+- Tidak ada Upload-Post call.
+- Tidak ada Gemini call otomatis.
+- `preview` hanya bisa dijalankan setelah final clip tersedia.
+
 ## Jalankan CLI Manual (Aman)
 ```bash
 cd external/skill-autoshorts
