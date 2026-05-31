@@ -15,6 +15,9 @@ from ...schemas.ai_video import (
 from ...services import ai_video_service
 from ...services.autoshorts_skill_adapter import (
     get_autoshorts_status,
+    list_autoshorts_artifacts,
+    read_autoshorts_clips,
+    read_autoshorts_transcript,
     import_video_to_autoshorts_input,
     list_autoshorts_input_videos,
     run_autoshorts_command,
@@ -201,3 +204,60 @@ async def autoshorts_import_video(request: Request):
         if msg == "unsupported_extension":
             raise HTTPException(status_code=400, detail="unsupported file extension")
         raise HTTPException(status_code=400, detail="invalid import path")
+
+
+@router.get("/api/autoshorts/artifacts")
+async def autoshorts_artifacts(video_path: str):
+    try:
+        return list_autoshorts_artifacts(video_path)
+    except ValueError as exc:
+        msg = str(exc)
+        if msg == "video_path_required":
+            raise HTTPException(status_code=422, detail="video_path wajib diisi")
+        if msg == "unsupported_extension":
+            raise HTTPException(status_code=400, detail="unsupported file extension")
+        raise HTTPException(status_code=400, detail="invalid video_path")
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="video_path harus berada di folder input autoshorts")
+    except FileNotFoundError as exc:
+        if str(exc) == "skill_not_installed":
+            raise HTTPException(status_code=422, detail="autoshorts skill not installed")
+        raise HTTPException(status_code=404, detail="video_path tidak ditemukan")
+
+
+@router.get("/api/autoshorts/transcript")
+async def autoshorts_transcript(video_path: str, limit: int = 20):
+    try:
+        return read_autoshorts_transcript(video_path, limit_segments=limit)
+    except ValueError as exc:
+        msg = str(exc)
+        if msg == "video_path_required":
+            raise HTTPException(status_code=422, detail="video_path wajib diisi")
+        if msg == "unsupported_extension":
+            raise HTTPException(status_code=400, detail="unsupported file extension")
+        raise HTTPException(status_code=400, detail="invalid video_path")
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="video_path harus berada di folder input autoshorts")
+    except FileNotFoundError as exc:
+        if str(exc) == "skill_not_installed":
+            raise HTTPException(status_code=422, detail="autoshorts skill not installed")
+        raise HTTPException(status_code=404, detail="video_path tidak ditemukan")
+
+
+@router.get("/api/autoshorts/clips")
+async def autoshorts_clips(video_path: str, limit: int = 20):
+    try:
+        return read_autoshorts_clips(video_path, limit_clips=limit)
+    except ValueError as exc:
+        msg = str(exc)
+        if msg == "video_path_required":
+            raise HTTPException(status_code=422, detail="video_path wajib diisi")
+        if msg == "unsupported_extension":
+            raise HTTPException(status_code=400, detail="unsupported file extension")
+        raise HTTPException(status_code=400, detail="invalid video_path")
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="video_path harus berada di folder input autoshorts")
+    except FileNotFoundError as exc:
+        if str(exc) == "skill_not_installed":
+            raise HTTPException(status_code=422, detail="autoshorts skill not installed")
+        raise HTTPException(status_code=404, detail="video_path tidak ditemukan")

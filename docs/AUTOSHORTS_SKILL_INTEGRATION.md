@@ -111,6 +111,31 @@ Artifact yang dideteksi setelah command:
 
 `<slug>` berasal dari nama file video tanpa ekstensi (spasi diganti `_`).
 
+## AutoShorts Bridge Phase 3 (Artifact Viewer)
+Phase 3 menambahkan viewer read-only untuk melihat artifact yang sudah ada:
+
+- `GET /api/autoshorts/artifacts?video_path=...`
+- `GET /api/autoshorts/transcript?video_path=...&limit=20`
+- `GET /api/autoshorts/clips?video_path=...&limit=20`
+
+Perilaku:
+- Tidak ada Gemini call otomatis.
+- Tidak ada Upload-Post call.
+- Tidak ada publish/extract/hook/preview.
+- Jika file belum ada, response aman (`ok=false` + reason), bukan error 500.
+
+Kapan artifact muncul:
+- `transcript.json` tersedia setelah **Transcribe Selected** sukses.
+- `clips.json` tersedia setelah **Analyze Selected** sukses.
+
+Lokasi artifact:
+- `output/<slug>/transcript.json`
+- `output/<slug>/clips.json`
+
+UI Agent AI menampilkan:
+- daftar segment transcript (`start`, `end`, `text`)
+- daftar kandidat clip (`id`, `start`, `end`, `duration`, `hook_text`, `viral_score`, `reason`)
+
 ## Jalankan CLI Manual (Aman)
 ```bash
 cd external/skill-autoshorts

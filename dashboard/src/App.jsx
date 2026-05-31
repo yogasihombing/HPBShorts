@@ -256,6 +256,9 @@ function App() {
   const [autoshortsInputVideos, setAutoshortsInputVideos] = useState([]);
   const [autoshortsSelectedVideo, setAutoshortsSelectedVideo] = useState('');
   const [autoshortsRunResult, setAutoshortsRunResult] = useState(null);
+  const [autoshortsArtifacts, setAutoshortsArtifacts] = useState(null);
+  const [autoshortsTranscript, setAutoshortsTranscript] = useState(null);
+  const [autoshortsClipCandidates, setAutoshortsClipCandidates] = useState(null);
   const [selectedResultClips, setSelectedResultClips] = useState({});
   const [batchActionLoading, setBatchActionLoading] = useState(false);
   const [batchActionMessage, setBatchActionMessage] = useState('');
@@ -354,6 +357,34 @@ function App() {
       setAutoshortsRunResult(data);
     } catch (e) {
       setAutoshortsError(e.message || 'gagal menjalankan command');
+    } finally {
+      setAutoshortsLoading(false);
+    }
+  };
+
+  const fetchAutoshortsArtifacts = async (kind = 'artifacts') => {
+    if (!autoshortsSelectedVideo) {
+      setAutoshortsError('Pilih video input terlebih dahulu.');
+      return;
+    }
+    setAutoshortsLoading(true);
+    setAutoshortsError('');
+    try {
+      let path = '/api/autoshorts/artifacts';
+      if (kind === 'transcript') path = '/api/autoshorts/transcript?limit=20';
+      if (kind === 'clips') path = '/api/autoshorts/clips?limit=20';
+      const sep = path.includes('?') ? '&' : '?';
+      const res = await fetch(getApiUrl(`${path}${sep}video_path=${encodeURIComponent(autoshortsSelectedVideo)}`));
+      if (!res.ok) {
+        const err = await res.json().catch(async () => ({ detail: await res.text() }));
+        throw new Error(err?.detail || 'gagal membaca artifact');
+      }
+      const data = await res.json();
+      if (kind === 'artifacts') setAutoshortsArtifacts(data);
+      if (kind === 'transcript') setAutoshortsTranscript(data);
+      if (kind === 'clips') setAutoshortsClipCandidates(data);
+    } catch (e) {
+      setAutoshortsError(e.message || 'gagal membaca artifact');
     } finally {
       setAutoshortsLoading(false);
     }
@@ -1488,6 +1519,15 @@ function App() {
                       <button onClick={fetchAutoshortsInputVideos} className="px-3 py-1.5 text-xs rounded border border-white/15 text-zinc-200 hover:bg-white/5">
                         Refresh Input Videos
                       </button>
+                      <button onClick={() => fetchAutoshortsArtifacts('artifacts')} className="px-3 py-1.5 text-xs rounded border border-cyan-500/30 text-cyan-300 hover:bg-cyan-500/10">
+                        Load Artifacts
+                      </button>
+                      <button onClick={() => fetchAutoshortsArtifacts('transcript')} className="px-3 py-1.5 text-xs rounded border border-cyan-500/30 text-cyan-300 hover:bg-cyan-500/10">
+                        View Transcript
+                      </button>
+                      <button onClick={() => fetchAutoshortsArtifacts('clips')} className="px-3 py-1.5 text-xs rounded border border-cyan-500/30 text-cyan-300 hover:bg-cyan-500/10">
+                        View Clip Candidates
+                      </button>
                     </div>
 
                     <div className="rounded-lg border border-white/10 p-3 space-y-2">
@@ -1561,6 +1601,50 @@ function App() {
                           stdout: autoshortsRunResult?.stdout || '',
                           stderr: autoshortsRunResult?.stderr || '',
                         }, null, 2)}</pre>
+                      </div>
+                    )}
+                    {autoshortsArtifacts && (
+                      <div className="rounded-lg border border-white/10 p-2 space-y-2">
+                        <p className="text-xs text-zinc-300">Artifact Status</p>
+                        <pre className="text-[11px] text-zinc-400 bg-black/30 border border-white/10 rounded p-2 overflow-x-auto">{JSON.stringify(autoshortsArtifacts, null, 2)}</pre>
+                      </div>
+                    )}
+                    {autoshortsTranscript && (
+                      <div className="rounded-lg border border-white/10 p-2 space-y-2">
+                        <p className="text-xs text-zinc-300">Transcript Segments</p>
+                        {!autoshortsTranscript?.ok && (
+                          <p className="text-xs text-amber-300">Transcript belum tersedia: {autoshortsTranscript?.reason || 'unknown'}</p>
+                        )}
+                        {autoshortsTranscript?.ok && (
+                          <div className="space-y-1 max-h-56 overflow-y-auto custom-scrollbar">
+                            {(autoshortsTranscript?.segments || []).map((seg, idx) => (
+                              <div key={`${seg.start}-${idx}`} className="text-[11px] text-zinc-300 border border-white/5 rounded px-2 py-1">
+                                <div className="text-zinc-500">{seg.start ?? '-'}s - {seg.end ?? '-'}s</div>
+                                <div>{seg.text || '-'}</div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {autoshortsClipCandidates && (
+                      <div className="rounded-lg border border-white/10 p-2 space-y-2">
+                        <p className="text-xs text-zinc-300">Clip Candidates</p>
+                        {!autoshortsClipCandidates?.ok && (
+                          <p className="text-xs text-amber-300">Clip candidates belum tersedia: {autoshortsClipCandidates?.reason || 'unknown'}</p>
+                        )}
+                        {autoshortsClipCandidates?.ok && (
+                          <div className="space-y-1 max-h-56 overflow-y-auto custom-scrollbar">
+                            {(autoshortsClipCandidates?.clips || []).map((clip, idx) => (
+                              <div key={`${clip.id}-${idx}`} className="text-[11px] text-zinc-300 border border-white/5 rounded px-2 py-1">
+                                <div className="text-zinc-500">{clip.id} • {clip.start ?? '-'}s - {clip.end ?? '-'}s • dur {clip.duration ?? '-'}s</div>
+                                <div className="text-zinc-300">Hook: {clip.hook_text || '-'}</div>
+                                <div className="text-zinc-300">Score: {clip.viral_score ?? '-'}</div>
+                                <div className="text-zinc-400">Reason: {clip.reason || '-'}</div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>

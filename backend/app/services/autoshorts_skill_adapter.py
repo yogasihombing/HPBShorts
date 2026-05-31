@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import subprocess
+import json
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
@@ -85,19 +86,23 @@ def _normalize_video_slug(path: Path) -> str:
     return path.stem.replace(" ", "_")
 
 
-def _resolve_video_path_for_command(args: Dict[str, Any], input_dir: Path) -> Path:
-    raw = str((args or {}).get("video_path") or "").strip()
+def _resolve_video_path(video_path: str, input_dir: Path) -> Path:
+    raw = str(video_path or "").strip()
     if not raw:
         raise ValueError("video_path_required")
     src = Path(raw).expanduser().resolve()
-    if not src.exists() or not src.is_file():
-        raise FileNotFoundError("video_path_not_found")
     if src.suffix.lower() not in SUPPORTED_VIDEO_EXTENSIONS:
         raise ValueError("unsupported_extension")
+    if not src.exists() or not src.is_file():
+        raise FileNotFoundError("video_path_not_found")
     input_root = input_dir.resolve()
-    if not str(src).startswith(str(input_root) + os.sep) and str(src) != str(input_root):
+    if not str(src).startswith(str(input_root) + os.sep):
         raise PermissionError("video_outside_input_folder")
     return src
+
+
+def _resolve_video_path_for_command(args: Dict[str, Any], input_dir: Path) -> Path:
+    return _resolve_video_path(str((args or {}).get("video_path") or ""), input_dir)
 
 
 def _probe_video_metadata(path: Path) -> Dict[str, Any]:
@@ -318,6 +323,120 @@ def run_autoshorts_preflight() -> Dict[str, Any]:
         "missing_env": status["missing_env"],
         "safe_to_run": status["safe_to_run"],
     }
+
+
+def get_autoshorts_output_dir() -> str:
+    status = get_autoshorts_status()
+    skill_root = Path(status["skill_path"])
+    return str(_resolve_output_folder(skill_root))
+
+
+def get_autoshorts_slug_for_video(video_path: str) -> str:
+    status = get_autoshorts_status()
+    skill_root = Path(status["skill_path"])
+    input_dir = _resolve_input_folder(skill_root)
+    src = _resolve_video_path(video_path, input_dir)
+    return _normalize_video_slug(src)
+
+
+def list_autoshorts_artifacts(video_path: str) -> Dict[str, Any]:
+    status = get_autoshorts_status()
+    if not status["installed"]:
+        raise FileNotFoundError("skill_not_installed")
+    skill_root = Path(status["skill_path"])
+    input_dir = _resolve_input_folder(skill_root)
+    output_dir = _resolve_output_folder(skill_root)
+    src = _resolve_video_path(video_path, input_dir)
+    slug = _normalize_video_slug(src)
+    transcript = (output_dir / slug / "transcript.json").resolve()
+    clips = (output_dir / slug / "clips.json").resolve()
+    return {
+        "ok": True,
+        "video_path": str(src),
+        "slug": slug,
+        "output_dir": str(output_dir),
+        "artifacts": {
+            "transcript": {
+                "path": str(transcript),
+                "exists": transcript.exists(),
+            },
+            "clips": {
+                "path": str(clips),
+                "exists": clips.exists(),
+            },
+        },
+    }
+
+
+def read_autoshorts_transcript(video_path: str, limit_segments: int = 20) -> Dict[str, Any]:
+    try:
+        safe_limit = max(1, min(int(limit_segments or 20), 100))
+    except Exception:
+        safe_limit = 20
+    info = list_autoshorts_artifacts(video_path)
+    transcript_meta = info["artifacts"]["transcript"]
+    path = Path(transcript_meta["path"])
+    if not transcript_meta["exists"]:
+        return {**info, "ok": False, "reason": "transcript_not_found", "segments": [], "count": 0, "limit": safe_limit}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {**info, "ok": False, "reason": "transcript_malformed_json", "segments": [], "count": 0, "limit": safe_limit}
+    segments_raw = payload.get("segments") if isinstance(payload, dict) else []
+    if not isinstance(segments_raw, list):
+        segments_raw = []
+    out: List[Dict[str, Any]] = []
+    for row in segments_raw[:safe_limit]:
+        if not isinstance(row, dict):
+            continue
+        out.append(
+            {
+                "start": row.get("start"),
+                "end": row.get("end"),
+                "text": sanitize_autoshorts_output(str(row.get("text") or ""))[:500],
+            }
+        )
+    return {**info, "ok": True, "reason": None, "segments": out, "count": len(out), "limit": safe_limit}
+
+
+def read_autoshorts_clips(video_path: str, limit_clips: int = 20) -> Dict[str, Any]:
+    try:
+        safe_limit = max(1, min(int(limit_clips or 20), 100))
+    except Exception:
+        safe_limit = 20
+    info = list_autoshorts_artifacts(video_path)
+    clips_meta = info["artifacts"]["clips"]
+    path = Path(clips_meta["path"])
+    if not clips_meta["exists"]:
+        return {**info, "ok": False, "reason": "clips_not_found", "clips": [], "count": 0, "limit": safe_limit}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {**info, "ok": False, "reason": "clips_malformed_json", "clips": [], "count": 0, "limit": safe_limit}
+    clips_raw = payload if isinstance(payload, list) else payload.get("clips", []) if isinstance(payload, dict) else []
+    if not isinstance(clips_raw, list):
+        clips_raw = []
+    out: List[Dict[str, Any]] = []
+    for idx, row in enumerate(clips_raw[:safe_limit], start=1):
+        if not isinstance(row, dict):
+            continue
+        start = row.get("start")
+        end = row.get("end")
+        duration = row.get("duration")
+        if duration is None and isinstance(start, (int, float)) and isinstance(end, (int, float)):
+            duration = round(max(0.0, float(end) - float(start)), 3)
+        out.append(
+            {
+                "id": row.get("id") or f"clip_{idx}",
+                "start": start,
+                "end": end,
+                "duration": duration,
+                "hook_text": sanitize_autoshorts_output(str(row.get("hook_text") or row.get("hook") or ""))[:500],
+                "viral_score": row.get("viral_score") or row.get("score"),
+                "reason": sanitize_autoshorts_output(str(row.get("reason") or row.get("selection_reason") or ""))[:500],
+            }
+        )
+    return {**info, "ok": True, "reason": None, "clips": out, "count": len(out), "limit": safe_limit}
 
 
 def run_autoshorts_command(command: str, args: Dict[str, Any] | None = None, dry_run: bool = True) -> Dict[str, Any]:
