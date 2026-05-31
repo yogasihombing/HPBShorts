@@ -15,9 +15,11 @@ from ...schemas.ai_video import (
 )
 from ...services import ai_video_service
 from ...services.autoshorts_skill_adapter import (
+    bulk_update_autoshorts_approvals,
     get_autoshorts_candidate_artifacts,
     get_autoshorts_status,
     list_autoshorts_artifacts,
+    read_autoshorts_approvals,
     read_autoshorts_preview_image,
     read_autoshorts_clips,
     read_autoshorts_transcript,
@@ -28,6 +30,7 @@ from ...services.autoshorts_skill_adapter import (
     run_autoshorts_preview,
     run_autoshorts_command,
     run_autoshorts_preflight,
+    update_autoshorts_approval,
 )
 from ...services.observability_metrics import get_observability_metrics_service
 from ...core.config import get_settings, is_truthy
@@ -290,6 +293,44 @@ async def autoshorts_preview_image(video_path: str, clip_id: str):
         raise _map_autoshorts_candidate_error(exc)
 
 
+@router.get("/api/autoshorts/approvals")
+async def autoshorts_approvals(video_path: str):
+    try:
+        return read_autoshorts_approvals(video_path=video_path)
+    except (ValueError, PermissionError, FileNotFoundError, RuntimeError) as exc:
+        raise _map_autoshorts_candidate_error(exc)
+
+
+@router.post("/api/autoshorts/approval")
+async def autoshorts_approval(request: Request):
+    body = await request.json()
+    video_path = str(body.get("video_path") or "").strip()
+    clip_id = body.get("clip_id")
+    approved = bool(body.get("approved", False))
+    note = body.get("note", "")
+    if not video_path:
+        raise HTTPException(status_code=422, detail="video_path wajib diisi")
+    if clip_id is None or str(clip_id).strip() == "":
+        raise HTTPException(status_code=422, detail="clip_id wajib diisi")
+    try:
+        return update_autoshorts_approval(video_path=video_path, clip_id=clip_id, approved=approved, note=note)
+    except (ValueError, PermissionError, FileNotFoundError, RuntimeError) as exc:
+        raise _map_autoshorts_candidate_error(exc)
+
+
+@router.post("/api/autoshorts/approvals/bulk")
+async def autoshorts_approvals_bulk(request: Request):
+    body = await request.json()
+    video_path = str(body.get("video_path") or "").strip()
+    approvals = body.get("approvals") or []
+    if not video_path:
+        raise HTTPException(status_code=422, detail="video_path wajib diisi")
+    try:
+        return bulk_update_autoshorts_approvals(video_path=video_path, approvals=approvals)
+    except (ValueError, PermissionError, FileNotFoundError, RuntimeError) as exc:
+        raise _map_autoshorts_candidate_error(exc)
+
+
 def _extract_candidate_body(payload: dict) -> tuple[str, str]:
     video_path = str(payload.get("video_path") or "").strip()
     clip_id = str(payload.get("clip_id") or "").strip()
@@ -318,6 +359,12 @@ def _map_autoshorts_candidate_error(exc: Exception) -> HTTPException:
         return HTTPException(status_code=422, detail="clips.json belum tersedia, jalankan analyze dulu")
     if msg == "clips_malformed_json":
         return HTTPException(status_code=422, detail="clips.json tidak valid")
+    if msg == "approvals_required":
+        return HTTPException(status_code=422, detail="approvals wajib diisi")
+    if msg == "approval_item_invalid":
+        return HTTPException(status_code=422, detail="approval item tidak valid")
+    if msg == "note_too_long":
+        return HTTPException(status_code=400, detail="note terlalu panjang (maks 500 karakter)")
     if msg == "clip_range_missing":
         return HTTPException(status_code=422, detail="clip candidate tidak punya start/end valid")
     if msg == "raw_clip_not_found":

@@ -196,6 +196,44 @@ Catatan:
 - tidak ada publish
 - tidak ada Upload-Post call
 
+## AutoShorts Bridge Phase 6 (Approval List)
+Phase 6 menambah approval operator untuk kandidat clip tanpa publish:
+
+- `GET /api/autoshorts/approvals?video_path=...`
+- `POST /api/autoshorts/approval`
+- `POST /api/autoshorts/approvals/bulk`
+
+File approval disimpan di:
+- `external/skill-autoshorts/output/<slug>/approvals.json`
+
+Schema:
+```json
+{
+  "video": "...",
+  "updated_at": "...",
+  "approvals": [
+    {
+      "clip_id": 1,
+      "approved": true,
+      "note": "",
+      "updated_at": "..."
+    }
+  ]
+}
+```
+
+UI Agent AI:
+- toggle `Approve / Reject` per candidate
+- note opsional (maks 500 karakter)
+- badge status `Approved / Rejected / Pending`
+- filter `All / Approved / Rejected / Pending`
+- tombol `Save Approvals` (bulk save)
+
+Catatan:
+- publish tetap disabled
+- tidak ada Gemini call tambahan
+- tidak ada Upload-Post call
+
 ## Jalankan CLI Manual (Aman)
 ```bash
 cd external/skill-autoshorts

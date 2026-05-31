@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 import json
+from datetime import datetime, timezone
 from urllib.parse import quote
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -499,7 +500,11 @@ def _file_meta(path: Path, url: str | None = None) -> Dict[str, Any]:
     return payload
 
 
-def read_autoshorts_clip_candidate(video_path: str, clip_id: Any) -> Dict[str, Any]:
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def read_autoshorts_clip_candidate(video_path: str, clip_id: Any, require_range: bool = True) -> Dict[str, Any]:
     if clip_id is None or str(clip_id).strip() == "":
         raise ValueError("clip_id_required")
     clips_data = read_autoshorts_clips(video_path, limit_clips=500)
@@ -510,12 +515,147 @@ def read_autoshorts_clip_candidate(video_path: str, clip_id: Any) -> Dict[str, A
     candidate = next((c for c in clips_data.get("clips", []) if str(c.get("id")) == target), None)
     if candidate is None:
         raise FileNotFoundError("clip_id_not_found")
-    if candidate.get("start") is None or candidate.get("end") is None:
+    if require_range and (candidate.get("start") is None or candidate.get("end") is None):
         raise RuntimeError("clip_range_missing")
     return {
         "video_path": clips_data.get("video_path"),
         "slug": clips_data.get("slug"),
         "candidate": candidate,
+    }
+
+
+def get_autoshorts_approval_file(video_path: str) -> str:
+    status = get_autoshorts_status()
+    if not status["installed"]:
+        raise FileNotFoundError("skill_not_installed")
+    skill_root = Path(status["skill_path"])
+    input_dir = _resolve_input_folder(skill_root)
+    output_dir = _resolve_output_folder(skill_root)
+    src = _resolve_video_path(video_path, input_dir)
+    slug = _normalize_video_slug(src)
+    return str((output_dir / slug / "approvals.json").resolve())
+
+
+def _load_approvals_payload(approvals_path: Path, video_path: str) -> Dict[str, Any]:
+    if not approvals_path.exists():
+        return {"video": video_path, "updated_at": None, "approvals": []}
+    try:
+        payload = json.loads(approvals_path.read_text(encoding="utf-8"))
+    except Exception:
+        return {"video": video_path, "updated_at": None, "approvals": []}
+    approvals = payload.get("approvals", []) if isinstance(payload, dict) else []
+    if not isinstance(approvals, list):
+        approvals = []
+    return {
+        "video": str(payload.get("video") or video_path) if isinstance(payload, dict) else video_path,
+        "updated_at": payload.get("updated_at") if isinstance(payload, dict) else None,
+        "approvals": [a for a in approvals if isinstance(a, dict)],
+    }
+
+
+def _normalize_note(note: Any) -> str:
+    text = str(note or "").strip()
+    if len(text) > 500:
+        raise ValueError("note_too_long")
+    return sanitize_autoshorts_output(text)
+
+
+def read_autoshorts_approvals(video_path: str) -> Dict[str, Any]:
+    status = get_autoshorts_status()
+    if not status["installed"]:
+        raise FileNotFoundError("skill_not_installed")
+    skill_root = Path(status["skill_path"])
+    input_dir = _resolve_input_folder(skill_root)
+    src = _resolve_video_path(video_path, input_dir)
+    approvals_path = Path(get_autoshorts_approval_file(str(src)))
+    payload = _load_approvals_payload(approvals_path, str(src))
+    return {
+        "ok": True,
+        "video": str(src),
+        "approval_file": str(approvals_path),
+        "updated_at": payload.get("updated_at"),
+        "approvals": payload.get("approvals", []),
+    }
+
+
+def update_autoshorts_approval(video_path: str, clip_id: Any, approved: bool, note: Any = None) -> Dict[str, Any]:
+    candidate_info = read_autoshorts_clip_candidate(video_path, clip_id, require_range=False)
+    src = candidate_info["video_path"]
+    cid = str(candidate_info["candidate"]["id"])
+    safe_note = _normalize_note(note)
+    approvals_path = Path(get_autoshorts_approval_file(src))
+    payload = _load_approvals_payload(approvals_path, src)
+    approval_items = payload.get("approvals", [])
+    now = _now_iso()
+    updated = False
+    for row in approval_items:
+        if str(row.get("clip_id")) == cid:
+            row["approved"] = bool(approved)
+            row["note"] = safe_note
+            row["updated_at"] = now
+            updated = True
+            break
+    if not updated:
+        approval_items.append(
+            {
+                "clip_id": cid,
+                "approved": bool(approved),
+                "note": safe_note,
+                "updated_at": now,
+            }
+        )
+    final_payload = {
+        "video": src,
+        "updated_at": now,
+        "approvals": approval_items,
+    }
+    approvals_path.parent.mkdir(parents=True, exist_ok=True)
+    approvals_path.write_text(json.dumps(final_payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    return {"ok": True, **final_payload, "approval_file": str(approvals_path)}
+
+
+def bulk_update_autoshorts_approvals(video_path: str, approvals: List[Dict[str, Any]]) -> Dict[str, Any]:
+    if not isinstance(approvals, list) or len(approvals) == 0:
+        raise ValueError("approvals_required")
+    result = None
+    updated_rows: List[Dict[str, Any]] = []
+    for row in approvals:
+        if not isinstance(row, dict):
+            raise ValueError("approval_item_invalid")
+        result = update_autoshorts_approval(
+            video_path=video_path,
+            clip_id=row.get("clip_id"),
+            approved=bool(row.get("approved", False)),
+            note=row.get("note", ""),
+        )
+        updated_rows.append(
+            {
+                "clip_id": str(row.get("clip_id")),
+                "approved": bool(row.get("approved", False)),
+            }
+        )
+    return {
+        "ok": True,
+        "video": result["video"] if result else video_path,
+        "updated_at": result["updated_at"] if result else _now_iso(),
+        "approval_file": result["approval_file"] if result else get_autoshorts_approval_file(video_path),
+        "updated": updated_rows,
+        "approvals": result["approvals"] if result else [],
+    }
+
+
+def list_autoshorts_approved_candidates(video_path: str) -> Dict[str, Any]:
+    approvals_data = read_autoshorts_approvals(video_path)
+    approved = [a for a in approvals_data.get("approvals", []) if bool(a.get("approved"))]
+    rejected = [a for a in approvals_data.get("approvals", []) if not bool(a.get("approved"))]
+    return {
+        "ok": True,
+        "video": approvals_data["video"],
+        "updated_at": approvals_data.get("updated_at"),
+        "approval_file": approvals_data["approval_file"],
+        "approved_count": len(approved),
+        "rejected_count": len(rejected),
+        "approvals": approvals_data.get("approvals", []),
     }
 
 

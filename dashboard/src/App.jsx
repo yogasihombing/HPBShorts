@@ -262,6 +262,8 @@ function App() {
   const [autoshortsSelectedCandidate, setAutoshortsSelectedCandidate] = useState(null);
   const [autoshortsCandidateActionResult, setAutoshortsCandidateActionResult] = useState(null);
   const [autoshortsCandidateArtifacts, setAutoshortsCandidateArtifacts] = useState(null);
+  const [autoshortsApprovals, setAutoshortsApprovals] = useState({});
+  const [autoshortsApprovalFilter, setAutoshortsApprovalFilter] = useState('all');
   const [selectedResultClips, setSelectedResultClips] = useState({});
   const [batchActionLoading, setBatchActionLoading] = useState(false);
   const [batchActionMessage, setBatchActionMessage] = useState('');
@@ -288,6 +290,11 @@ function App() {
     };
     loadConfig();
   }, []);
+
+  useEffect(() => {
+    setAutoshortsApprovals({});
+    setAutoshortsApprovalFilter('all');
+  }, [autoshortsSelectedVideo]);
 
   // Sync state for original video playback
   const [syncedTime, setSyncedTime] = useState(0);
@@ -388,6 +395,7 @@ function App() {
       if (kind === 'clips') {
         setAutoshortsClipCandidates(data);
         setAutoshortsSelectedCandidate(null);
+        await loadAutoshortsApprovals();
       }
     } catch (e) {
       setAutoshortsError(e.message || 'gagal membaca artifact');
@@ -452,6 +460,92 @@ function App() {
       setAutoshortsCandidateArtifacts(data);
     } catch (e) {
       setAutoshortsError(e.message || 'gagal membaca candidate artifacts');
+    } finally {
+      setAutoshortsLoading(false);
+    }
+  };
+
+  const getCandidateApprovalStatus = (clipId) => {
+    const row = autoshortsApprovals[String(clipId)];
+    if (!row) return 'pending';
+    return row.approved ? 'approved' : 'rejected';
+  };
+
+  const setCandidateApproval = (clipId, approved) => {
+    setAutoshortsApprovals((prev) => ({
+      ...prev,
+      [String(clipId)]: {
+        ...(prev[String(clipId)] || {}),
+        clip_id: String(clipId),
+        approved: !!approved,
+      },
+    }));
+  };
+
+  const setCandidateApprovalNote = (clipId, note) => {
+    setAutoshortsApprovals((prev) => ({
+      ...prev,
+      [String(clipId)]: {
+        ...(prev[String(clipId)] || {}),
+        clip_id: String(clipId),
+        approved: prev[String(clipId)]?.approved ?? false,
+        note: String(note || '').slice(0, 500),
+      },
+    }));
+  };
+
+  const loadAutoshortsApprovals = async () => {
+    if (!autoshortsSelectedVideo) return;
+    try {
+      const res = await fetch(getApiUrl(`/api/autoshorts/approvals?video_path=${encodeURIComponent(autoshortsSelectedVideo)}`));
+      if (!res.ok) return;
+      const data = await res.json();
+      const mapped = {};
+      (data?.approvals || []).forEach((row) => {
+        const id = String(row?.clip_id || '');
+        if (!id) return;
+        mapped[id] = {
+          clip_id: id,
+          approved: !!row?.approved,
+          note: String(row?.note || ''),
+          updated_at: row?.updated_at,
+        };
+      });
+      setAutoshortsApprovals(mapped);
+    } catch (_) {
+      // non-blocking
+    }
+  };
+
+  const saveAutoshortsApprovals = async () => {
+    if (!autoshortsSelectedVideo) {
+      setAutoshortsError('Pilih video input terlebih dahulu.');
+      return;
+    }
+    const approvals = Object.values(autoshortsApprovals).map((row) => ({
+      clip_id: row.clip_id,
+      approved: !!row.approved,
+      note: String(row.note || ''),
+    }));
+    if (approvals.length === 0) {
+      setAutoshortsError('Belum ada approval yang diubah.');
+      return;
+    }
+    setAutoshortsLoading(true);
+    setAutoshortsError('');
+    try {
+      const res = await fetch(getApiUrl('/api/autoshorts/approvals/bulk'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ video_path: autoshortsSelectedVideo, approvals }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(async () => ({ detail: await res.text() }));
+        throw new Error(err?.detail || 'gagal simpan approvals');
+      }
+      await loadAutoshortsApprovals();
+    } catch (e) {
+      setAutoshortsError(e.message || 'gagal simpan approvals');
     } finally {
       setAutoshortsLoading(false);
     }
@@ -1696,18 +1790,67 @@ function App() {
                     )}
                     {autoshortsClipCandidates && (
                       <div className="rounded-lg border border-white/10 p-2 space-y-2">
-                        <p className="text-xs text-zinc-300">Clip Candidates</p>
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs text-zinc-300">Clip Candidates</p>
+                          <div className="flex items-center gap-2">
+                            <select
+                              value={autoshortsApprovalFilter}
+                              onChange={(e) => setAutoshortsApprovalFilter(e.target.value)}
+                              className="bg-black/40 border border-white/10 rounded px-2 py-1 text-[11px] text-white"
+                            >
+                              <option value="all">All</option>
+                              <option value="approved">Approved</option>
+                              <option value="rejected">Rejected</option>
+                              <option value="pending">Pending</option>
+                            </select>
+                            <button onClick={saveAutoshortsApprovals} className="px-2 py-1 text-[11px] rounded border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/10">
+                              Save Approvals
+                            </button>
+                          </div>
+                        </div>
                         {!autoshortsClipCandidates?.ok && (
                           <p className="text-xs text-amber-300">Clip candidates belum tersedia: {autoshortsClipCandidates?.reason || 'unknown'}</p>
                         )}
                         {autoshortsClipCandidates?.ok && (
                           <div className="space-y-1 max-h-56 overflow-y-auto custom-scrollbar">
-                            {(autoshortsClipCandidates?.clips || []).map((clip, idx) => (
+                            {(autoshortsClipCandidates?.clips || [])
+                              .filter((clip) => {
+                                const status = getCandidateApprovalStatus(clip.id);
+                                return autoshortsApprovalFilter === 'all' ? true : status === autoshortsApprovalFilter;
+                              })
+                              .map((clip, idx) => (
                               <div key={`${clip.id}-${idx}`} className="text-[11px] text-zinc-300 border border-white/5 rounded px-2 py-1">
                                 <div className="text-zinc-500">{clip.id} • {clip.start ?? '-'}s - {clip.end ?? '-'}s • dur {clip.duration ?? '-'}s</div>
+                                <div className="text-[10px] mb-1">
+                                  <span className={`px-1.5 py-0.5 rounded border ${getCandidateApprovalStatus(clip.id) === 'approved' ? 'border-emerald-500/40 text-emerald-300' : getCandidateApprovalStatus(clip.id) === 'rejected' ? 'border-red-500/40 text-red-300' : 'border-zinc-500/40 text-zinc-400'}`}>
+                                    {getCandidateApprovalStatus(clip.id) === 'approved' ? 'Approved' : getCandidateApprovalStatus(clip.id) === 'rejected' ? 'Rejected' : 'Pending'}
+                                  </span>
+                                </div>
                                 <div className="text-zinc-300">Hook: {clip.hook_text || '-'}</div>
                                 <div className="text-zinc-300">Score: {clip.viral_score ?? '-'}</div>
                                 <div className="text-zinc-400">Reason: {clip.reason || '-'}</div>
+                                <div className="mt-1 flex flex-wrap gap-1">
+                                  <button
+                                    onClick={() => setCandidateApproval(clip.id, true)}
+                                    className="px-2 py-1 text-[10px] rounded border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/10"
+                                  >
+                                    Approve
+                                  </button>
+                                  <button
+                                    onClick={() => setCandidateApproval(clip.id, false)}
+                                    className="px-2 py-1 text-[10px] rounded border border-red-500/30 text-red-300 hover:bg-red-500/10"
+                                  >
+                                    Reject
+                                  </button>
+                                </div>
+                                <input
+                                  type="text"
+                                  value={autoshortsApprovals[String(clip.id)]?.note || ''}
+                                  onChange={(e) => setCandidateApprovalNote(clip.id, e.target.value)}
+                                  placeholder="Note opsional (maks 500)"
+                                  className="mt-1 w-full bg-black/40 border border-white/10 rounded px-2 py-1 text-[10px] text-white"
+                                  maxLength={500}
+                                />
                                 <button
                                   onClick={() => {
                                     setAutoshortsSelectedCandidate(clip);
