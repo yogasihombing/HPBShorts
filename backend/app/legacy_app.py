@@ -33,17 +33,29 @@ from backend.app.storage import (
 )
 from backend.app.services.platform_packaging import (
     SUPPORTED_PLATFORMS as SUPPORTED_PACKAGE_PLATFORMS,
+    build_platform_package_prompt,
     generate_platform_packages_for_clip,
     normalize_platform_package,
+    parse_ai_platform_packages,
+)
+from backend.app.services.clip_count_policy import (
+    ClipCountConfig,
+    clip_rank_score,
+    resolve_clip_count_config,
+    resolve_clip_score_threshold_config,
+    select_dynamic_clips,
+    split_clips_by_score_threshold,
 )
 from backend.app.services.quality_gate_v2 import (
     evaluate_quality_gate_v2,
     resolve_quality_gate_config,
 )
+from backend.app.services.viral_score_policy import ensure_hook_variants, normalize_clip_scoring
 from backend.app.providers.ai_video import (
     GoogleVeoVideoProvider as ModularGoogleVeoVideoProvider,
     get_ai_video_provider as modular_get_ai_video_provider,
 )
+from google import genai
 
 class RequesterIdentity(TypedDict):
     user_id: Optional[str]
@@ -1566,6 +1578,7 @@ async def run_job(job_id, job_data):
 async def get_config():
     return {
         "youtubeUrlEnabled": not DISABLE_YOUTUBE_URL,
+        "maxFileSizeMb": MAX_FILE_SIZE_MB,
         "serverKeys": {
             "gemini": bool(os.environ.get("GEMINI_API_KEY")),
             "openai": bool(os.environ.get("OPENAI_API_KEY")),
@@ -1625,7 +1638,7 @@ async def process_endpoint(
     x_openai_key: Optional[str] = Header(None, alias="X-OpenAI-Key"),
     x_qwen_key: Optional[str] = Header(None, alias="X-Qwen-Key"),
 ):
-    ai_provider = (x_ai_provider or "gemini").strip().lower()
+    ai_provider = (x_ai_provider or "openai").strip().lower()
     if ai_provider not in ("gemini", "openai", "qwen"):
         raise HTTPException(status_code=400, detail="Unsupported AI provider. Use 'gemini', 'openai', or 'qwen'.")
 
@@ -1739,6 +1752,38 @@ async def process_endpoint(
                     raise HTTPException(status_code=413, detail=f"File too large. Max size {MAX_FILE_SIZE_MB}MB")
                 hasher.update(content)
                 buffer.write(content)
+
+        # Validate that the uploaded file contains a decodable video stream.
+        # Only reject if ffprobe runs successfully AND confirms it's NOT a video.
+        # If ffprobe is unavailable or times out, skip validation and let the pipeline handle it.
+        try:
+            result = subprocess.run(
+                [
+                    "ffprobe", "-v", "error",
+                    "-select_streams", "v:0",
+                    "-show_entries", "stream=codec_type",
+                    "-of", "csv=p=0",
+                    input_path,
+                ],
+                capture_output=True,
+                timeout=15,
+            )
+            probe_out = result.stdout.decode().strip()
+            if result.returncode != 0:
+                raise subprocess.CalledProcessError(result.returncode, "ffprobe")
+            first_stream_type = probe_out.splitlines()[0].strip().rstrip(",") if probe_out else ""
+            if first_stream_type and first_stream_type != "video":
+                os.remove(input_path)
+                shutil.rmtree(job_output_dir, ignore_errors=True)
+                raise HTTPException(
+                    status_code=400,
+                    detail="File yang diunggah bukan video yang valid atau tidak dapat dibaca. Pastikan format video didukung (MP4, MOV, dll.).",
+                )
+        except HTTPException:
+            raise
+        except Exception:
+            # ffprobe not available or failed — skip validation, let the pipeline handle it.
+            pass
 
         source_fingerprint = f"file:{hasher.hexdigest()}"
         source_input_path = input_path
@@ -1912,6 +1957,54 @@ async def get_status(job_id: str):
         "retryable_stages": ["download", "transcribe", "analyze", "render"],
         "source_url": job.get("source_url"),
         "source_input_path": job.get("source_input_path"),
+    }
+
+
+@app.post("/api/process/{job_id}/rerank")
+async def rerank_candidates(job_id: str, body: Dict[str, Any]):
+    if isinstance(body, RerankRequest):
+        req = body
+    else:
+        req = RerankRequest(**(body or {}))
+    safe_job_id, _output_dir, metadata_path, data, clips, mem_job = _load_batch_context(job_id)
+    duration = 0.0
+    for clip in clips:
+        try:
+            duration = max(duration, float(clip.get("end") or 0.0))
+        except Exception:
+            continue
+
+    reranked = _sort_and_rerank_clips(
+        clips=clips,
+        duration_sec=duration,
+        override_mode=req.clip_mode,
+        override_min_score=req.min_score,
+    )
+
+    data["shorts"] = reranked["surfaced"]
+    data["fallback_shorts"] = reranked["fallback"]
+    data["rerank_meta"] = {
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        **reranked["config"],
+    }
+
+    with open(metadata_path, "w") as f:
+        json.dump(data, f, indent=4)
+
+    if mem_job and isinstance(mem_job.get("result"), dict):
+        mem_job["result"]["clips"] = reranked["surfaced"]
+        mem_job["result"]["fallback_clips"] = reranked["fallback"]
+        mem_job["last_activity_at"] = time.time()
+
+    return {
+        "job_id": safe_job_id,
+        "ok": True,
+        "action": "rerank",
+        "clip_mode": reranked["config"]["clip_mode"],
+        "result": {
+            "clips": reranked["surfaced"],
+            "fallback_clips": reranked["fallback"],
+        },
     }
 
 
@@ -3039,10 +3132,9 @@ async def final_export_clip(req: FinalExportRequest):
         profile_name = "hd"
         width = int(os.getenv("SHORTS_FINAL_HD_WIDTH", "1080"))
         height = int(os.getenv("SHORTS_FINAL_HD_HEIGHT", "1920"))
-        # HD mode should be practical-fast by default.
-        preset = os.getenv("SHORTS_FINAL_HD_PRESET", "veryfast")
-        crf = os.getenv("SHORTS_FINAL_HD_CRF", "21")
-        audio_bitrate = os.getenv("SHORTS_FINAL_HD_AUDIO_BITRATE", "160k")
+        preset = os.getenv("SHORTS_FINAL_HD_PRESET", "medium")
+        crf = os.getenv("SHORTS_FINAL_HD_CRF", "18")
+        audio_bitrate = os.getenv("SHORTS_FINAL_HD_AUDIO_BITRATE", "192k")
     else:
         raise HTTPException(status_code=400, detail="Invalid final export profile. Use 'auto', 'hd' or '4k'.")
 
@@ -3145,6 +3237,50 @@ async def final_export_download(job_id: str, filename: str):
         path=file_path,
         media_type="video/mp4",
         filename=safe_filename,
+    )
+
+
+def _find_source_video_path(job_id: str) -> Optional[str]:
+    """Resolve the retained YouTube source video without exposing arbitrary files."""
+    safe_job_id = os.path.basename(job_id)
+    if safe_job_id != job_id:
+        return None
+
+    output_dir = os.path.join(OUTPUT_DIR, safe_job_id)
+    if not os.path.isdir(output_dir):
+        return None
+
+    metadata_files = sorted(
+        glob.glob(os.path.join(output_dir, "*_metadata.json")),
+        key=os.path.getmtime,
+        reverse=True,
+    )
+    for metadata_path in metadata_files:
+        metadata_suffix = "_metadata.json"
+        metadata_name = os.path.basename(metadata_path)
+        if not metadata_name.endswith(metadata_suffix):
+            continue
+        source_name = f"{metadata_name[:-len(metadata_suffix)]}.mp4"
+        source_path = os.path.join(output_dir, source_name)
+        if os.path.isfile(source_path) and os.path.getsize(source_path) > 0:
+            return source_path
+    return None
+
+
+@app.get("/api/source-video/download/{job_id}")
+async def source_video_download(job_id: str):
+    safe_job_id = os.path.basename(job_id)
+    if safe_job_id != job_id:
+        raise HTTPException(status_code=400, detail="Invalid job ID")
+
+    source_path = _find_source_video_path(safe_job_id)
+    if not source_path:
+        raise HTTPException(status_code=404, detail="Source video not found for this job")
+
+    return FileResponse(
+        path=source_path,
+        media_type="video/mp4",
+        filename=os.path.basename(source_path),
     )
 
 class SubtitleRequest(BaseModel):
@@ -3432,6 +3568,12 @@ class HookRequest(BaseModel):
     position: Optional[str] = "top" # top, center, bottom
     size: Optional[str] = "M" # S, M, L
 
+
+class SelectHookRequest(BaseModel):
+    job_id: str
+    clip_index: int
+    hook_id: str
+
 @app.post("/api/hook")
 async def add_hook(req: HookRequest):
     safe_job_id, output_dir, metadata_path, data, clips, clip_data, mem_job = _load_clip_action_context(req.job_id, req.clip_index)
@@ -3485,6 +3627,30 @@ async def add_hook(req: HookRequest):
         "success": True,
         "new_video_url": f"/videos/{safe_job_id}/{output_filename}"
     }
+
+
+@app.post("/api/clip/hook/select")
+async def select_hook_variant(req: SelectHookRequest):
+    safe_job_id, _output_dir, metadata_path, data, clips, clip_data, mem_job = _load_clip_action_context(req.job_id, req.clip_index)
+    variants = clip_data.get("hook_variants")
+    if not isinstance(variants, list) or not variants:
+        raise HTTPException(status_code=422, detail="hook_variants_not_available")
+    selected = next((v for v in variants if isinstance(v, dict) and str(v.get("id")) == str(req.hook_id)), None)
+    if not selected:
+        raise HTTPException(status_code=422, detail="invalid_hook_id")
+
+    clip_data["selected_hook_id"] = str(selected["id"])
+    clip_data["viral_hook_text"] = str(selected.get("text") or clip_data.get("viral_hook_text") or "")
+    clips[req.clip_index] = clip_data
+    data["shorts"] = clips
+    with open(metadata_path, "w") as f:
+        json.dump(data, f, indent=4)
+
+    if mem_job and mem_job.get("result", {}).get("clips") and req.clip_index < len(mem_job["result"]["clips"]):
+        mem_job["result"]["clips"][req.clip_index] = clip_data
+        mem_job["last_activity_at"] = time.time()
+
+    return {"success": True, "clip": clip_data, "selected_hook_id": clip_data["selected_hook_id"]}
 
 class TranslateRequest(BaseModel):
     job_id: str
@@ -3611,6 +3777,11 @@ class BatchPublishRequest(BaseModel):
     idempotency_key: Optional[str] = None
 
 
+class RerankRequest(BaseModel):
+    clip_mode: Optional[str] = None
+    min_score: Optional[float] = None
+
+
 class PlatformPackagesGenerateRequest(BaseModel):
     job_id: str
     clip_ids: List[str]
@@ -3654,6 +3825,53 @@ _BATCH_HOOK_PRESETS: Dict[str, Dict[str, Any]] = {
 }
 
 _SUPPORTED_BATCH_PLATFORMS = {"tiktok", "instagram", "youtube"}
+
+
+def _resolve_rerank_clip_config(override_mode: Optional[str]) -> ClipCountConfig:
+    cfg = resolve_clip_count_config(os.environ)
+    mode = str(override_mode or cfg.mode).strip().lower()
+    if mode not in ("quality_first", "balanced", "volume"):
+        mode = cfg.mode
+    return ClipCountConfig(min_per_job=cfg.min_per_job, max_per_job=min(cfg.max_per_job, 4), mode=mode)
+
+
+def _sort_and_rerank_clips(
+    clips: List[Dict[str, Any]],
+    duration_sec: float,
+    override_mode: Optional[str] = None,
+    override_min_score: Optional[float] = None,
+) -> Dict[str, Any]:
+    normalized = []
+    for clip in clips:
+        if not isinstance(clip, dict):
+            continue
+        item = normalize_clip_scoring(clip)
+        item = ensure_hook_variants(item)
+        normalized.append(item)
+
+    cfg = _resolve_rerank_clip_config(override_mode)
+    selected, _target = select_dynamic_clips(normalized, cfg, video_duration_sec=duration_sec)
+    threshold_cfg = resolve_clip_score_threshold_config(os.environ)
+    min_score = threshold_cfg.min_score_to_surface
+    if isinstance(override_min_score, (int, float)):
+        min_score = max(0.0, min(100.0, float(override_min_score)))
+    threshold_cfg = type(threshold_cfg)(
+        min_score_to_surface=min_score,
+        hard_reject_below=threshold_cfg.hard_reject_below,
+    )
+    surfaced, fallback = split_clips_by_score_threshold(selected, threshold_cfg)
+    surfaced_sorted = sorted(surfaced, key=clip_rank_score, reverse=True)[:4]
+    fallback_sorted = sorted(fallback, key=clip_rank_score, reverse=True)
+    return {
+        "surfaced": surfaced_sorted,
+        "fallback": fallback_sorted,
+        "config": {
+            "clip_mode": cfg.mode,
+            "min_score_to_surface": threshold_cfg.min_score_to_surface,
+            "hard_reject_below": threshold_cfg.hard_reject_below,
+            "max_clip_per_job": 4,
+        },
+    }
 
 
 def _normalize_clip_ids(raw_clip_ids: Any) -> List[str]:
@@ -3765,6 +3983,22 @@ def _merge_caption_and_hashtags(caption: str, hashtags: List[str]) -> str:
     if suffix.lower() in clean_caption.lower():
         return clean_caption
     return f"{clean_caption} {suffix}".strip()
+
+
+def _generate_ai_platform_package_payload(clip: Dict[str, Any], platforms: List[str]) -> Optional[Dict[str, Dict[str, Any]]]:
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if not api_key:
+        return None
+    try:
+        prompt = build_platform_package_prompt(clip, platforms)
+        model_name = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+        client = genai.Client(api_key=api_key)
+        response = client.models.generate_content(model=model_name, contents=prompt)
+        packages = parse_ai_platform_packages(str(getattr(response, "text", "") or ""))
+        return packages or None
+    except Exception as exc:
+        print(f"⚠️ Platform package AI generation skipped: {exc}")
+        return None
 
 
 @app.get("/api/qa/{job_id}/{clip_index}")
@@ -3892,7 +4126,14 @@ async def post_to_socials(req: SocialPostRequest):
             if mem_job and mem_job.get("result", {}).get("clips") and req.clip_index < len(mem_job["result"]["clips"]):
                 mem_job["result"]["clips"][req.clip_index]["quality_gate_v2_by_platform"] = quality_by_platform
                 mem_job["last_activity_at"] = time.time()
-            raise HTTPException(status_code=422, detail={"message": "Publish blocked by Quality Gate v2", "quality_gate_v2": qa_v2_result})
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "message": "Publish blocked by Quality Gate v2",
+                    "quality_gate_v2": qa_v2_result,
+                    "qa_status": "blocked",
+                },
+            )
 
         if PUBLISH_QA_ENABLED:
             transcript = None
@@ -3981,6 +4222,7 @@ async def post_to_socials(req: SocialPostRequest):
              raise HTTPException(status_code=response.status_code, detail=f"Vendor API Error: {response.text}")
 
         response_json = response.json()
+        response_json["qa_status"] = str(qa_v2_result.get("status") or "passed")
         response_json["quality_gate_v2"] = qa_v2_result
         with open(metadata_path, "w") as f:
             json.dump(data, f, indent=4)
@@ -4071,11 +4313,14 @@ async def generate_platform_packages(req: PlatformPackagesGenerateRequest):
         existing = clip.get("platform_packages") if isinstance(clip.get("platform_packages"), dict) else {}
         generated = dict(existing)
         status = "success"
+        platforms_to_generate: List[str] = []
         for platform in platforms:
             if (not req.force_regenerate) and isinstance(existing.get(platform), dict):
                 continue
-            # Current implementation uses static generation with AI-ready normalizer contract.
-            produced = generate_platform_packages_for_clip(clip, [platform], ai_result=None)
+            platforms_to_generate.append(platform)
+        ai_payload = _generate_ai_platform_package_payload(clip, platforms_to_generate) if platforms_to_generate else None
+        for platform in platforms_to_generate:
+            produced = generate_platform_packages_for_clip(clip, [platform], ai_result=ai_payload)
             generated[platform] = produced[platform]
         clip["platform_packages"] = generated
         _append_batch_history(
@@ -4087,6 +4332,7 @@ async def generate_platform_packages(req: PlatformPackagesGenerateRequest):
                 "timestamp": now_iso,
                 "platforms": platforms,
                 "force_regenerate": bool(req.force_regenerate),
+                "source": "ai" if ai_payload else "static_fallback",
             },
         )
         results.append(
@@ -4393,7 +4639,13 @@ async def batch_publish(req: BatchPublishRequest):
                     "idempotency_key": req.idempotency_key,
                 }
                 result_platforms.append({"platform": platform, "status": new_status, "reason": None})
-            results.append({"clip_id": clip_id, "status": "success", "reason": None, "platforms": result_platforms})
+            qa_status = "passed"
+            for platform in publish_payload_platforms:
+                platform_qg = (clip.get("quality_gate_v2_by_platform") or {}).get(platform) if isinstance(clip.get("quality_gate_v2_by_platform"), dict) else None
+                status_value = str((platform_qg or {}).get("status") or "").lower()
+                if status_value == "warning":
+                    qa_status = "warning"
+            results.append({"clip_id": clip_id, "status": "success", "reason": None, "qa_status": qa_status, "platforms": result_platforms})
             _append_batch_history(
                 data,
                 {
@@ -4407,7 +4659,9 @@ async def batch_publish(req: BatchPublishRequest):
             )
         except Exception as exc:
             reason = _safe_error_reason(exc)
+            qa_status = None
             if "Quality Gate v2" in reason or "quality_gate_v2" in reason:
+                qa_status = "blocked"
                 for platform in publish_payload_platforms:
                     clip_publish_state[platform] = {
                         "status": "blocked",
@@ -4415,7 +4669,7 @@ async def batch_publish(req: BatchPublishRequest):
                         "idempotency_key": req.idempotency_key,
                         "reason": "quality_gate_v2_blocked",
                     }
-            results.append({"clip_id": clip_id, "status": "failed", "reason": reason, "platforms": result_platforms})
+            results.append({"clip_id": clip_id, "status": "failed", "reason": reason, "qa_status": qa_status, "platforms": result_platforms})
             _append_batch_history(
                 data,
                 {

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import re
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional
 
@@ -15,6 +17,18 @@ PLATFORM_TONES = {
 def _safe_text(value: Any, fallback: str) -> str:
     text = str(value or "").strip()
     return text if text else fallback
+
+
+def clean_model_json_text(text: str) -> str:
+    cleaned = str(text or "").strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start >= 0 and end >= start:
+        cleaned = cleaned[start : end + 1]
+    return cleaned
 
 
 def _normalize_hashtags(value: Any, min_tags: int = 3, max_tags: int = 8) -> List[str]:
@@ -106,3 +120,60 @@ def generate_platform_packages_for_clip(
         out[platform] = normalize_platform_package(platform, raw, clip)
     return out
 
+
+def build_platform_package_prompt(clip: Dict[str, Any], platforms: List[str]) -> str:
+    transcript = str(
+        clip.get("transcript_snippet")
+        or clip.get("snippet")
+        or clip.get("text")
+        or ""
+    ).strip()
+    if not transcript:
+        transcript = str(
+            clip.get("video_description_for_tiktok")
+            or clip.get("video_description_for_instagram")
+            or clip.get("selection_reason")
+            or ""
+        ).strip()
+
+    context = {
+        "platforms": platforms,
+        "clip": {
+            "start": clip.get("start"),
+            "end": clip.get("end"),
+            "title": clip.get("video_title_for_youtube_short"),
+            "hook": clip.get("viral_hook_text"),
+            "tiktok_caption": clip.get("video_description_for_tiktok"),
+            "instagram_caption": clip.get("video_description_for_instagram"),
+            "selection_reason": clip.get("selection_reason"),
+            "transcript_snippet": transcript[:1200],
+        },
+    }
+    return (
+        "Buat paket caption social media untuk short-form video berdasarkan konteks clip berikut.\n"
+        "Gunakan Bahasa Indonesia natural, spesifik terhadap isi clip, dan jangan generik seperti "
+        "'Viral Clip Part 3'. Jangan mengarang fakta di luar konteks.\n\n"
+        "Aturan per platform:\n"
+        "- tiktok: hook-first, 1-2 kalimat, ada CTA komentar ringan, maksimal 280 karakter.\n"
+        "- instagram: storytelling ringan, 1-3 kalimat, maksimal 350 karakter.\n"
+        "- youtube: judul jelas + caption/deskripsi Shorts, maksimal 420 karakter.\n"
+        "- hashtags: 3-6 tag relevan, lowercase, wajib diawali #.\n"
+        "- title: bukan generic, maksimal 90 karakter.\n\n"
+        "Return JSON valid saja, tanpa markdown, dengan schema:\n"
+        "{\"tiktok\":{\"title\":\"...\",\"caption\":\"...\",\"hashtags\":[\"#...\"]},"
+        "\"instagram\":{\"title\":\"...\",\"caption\":\"...\",\"hashtags\":[\"#...\"]},"
+        "\"youtube\":{\"title\":\"...\",\"caption\":\"...\",\"hashtags\":[\"#...\"]}}\n\n"
+        f"INPUT={json.dumps(context, ensure_ascii=False)}"
+    )
+
+
+def parse_ai_platform_packages(text: str) -> Dict[str, Dict[str, Any]]:
+    parsed = json.loads(clean_model_json_text(text))
+    if not isinstance(parsed, dict):
+        return {}
+    out: Dict[str, Dict[str, Any]] = {}
+    for platform in SUPPORTED_PLATFORMS:
+        item = parsed.get(platform)
+        if isinstance(item, dict):
+            out[platform] = item
+    return out

@@ -1,4 +1,4 @@
-# OpenShorts.app
+# Hits Pemuda Batak (HPBShorts)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Open Source](https://badges.frapsoft.com/os/v1/open-source.svg?v=103)](https://opensource.org/)
@@ -14,7 +14,7 @@ https://github.com/user-attachments/assets/b45fa983-16b4-48b5-ac5b-a267836b9ad9
 
 
 ### Video Tutorial: How it works
-[![OpenShorts Tutorial](https://img.youtube.com/vi/xlyjD1qCaX0/maxresdefault.jpg)](https://www.youtube.com/watch?v=xlyjD1qCaX0 "Click to watch the video on YouTube")
+[![HPBShorts Tutorial](https://img.youtube.com/vi/xlyjD1qCaX0/maxresdefault.jpg)](https://www.youtube.com/watch?v=xlyjD1qCaX0 "Click to watch the video on YouTube")
 
 *Click the image above to watch the full walkthrough.*
 
@@ -89,7 +89,7 @@ All generated videos and avatars are saved to a public gallery with SEO pages fo
 
 ### Social Auto-Publishing
 - **One-click posting** to TikTok, Instagram Reels, and YouTube Shorts simultaneously
-- **Schedule uploads** for any date and time — plan your content calendar and let OpenShorts publish automatically
+- **Schedule uploads** for any date and time — plan your content calendar and let HPBShorts publish automatically
 - **Multi-platform distribution** — publish to all your social networks at once from a single interface
 - Upload-Post integration with async uploads
 
@@ -114,20 +114,17 @@ All generated videos and avatars are saved to a public gallery with SEO pages fo
 
 ## AI Shorts Showcase
 
-Videos generated with OpenShorts AI Shorts — no camera, no studio, no actors:
+Videos generated with HPBShorts AI Shorts — no camera, no studio, no actors:
 
 | | | |
 |:---:|:---:|:---:|
-| [![Biohacking for Investors](https://test-videos-upload-post.s3.eu-west-3.amazonaws.com/videos/cdceec1b/actor.png)](https://openshorts.app/video/cdceec1b) | [![Secret Weapon for Devs](https://test-videos-upload-post.s3.eu-west-3.amazonaws.com/videos/d3a80b6b/actor.png)](https://openshorts.app/video/d3a80b6b) | [![El Secreto de los Agentes de IA](https://test-videos-upload-post.s3.eu-west-3.amazonaws.com/videos/8ab7de92/actor.png)](https://openshorts.app/video/8ab7de92) |
 | **Biohacking for Investors** · LOW COST | **Secret Weapon for Devs** · LOW COST | **El Secreto de los Agentes de IA** · PREMIUM |
-
-> Browse all videos at [openshorts.app/gallery](https://openshorts.app/gallery)
 
 ---
 
-## OpenShorts vs Competitors
+## HPBShorts vs Competitors
 
-| Feature | OpenShorts | Opus Clip | CapCut | Vizard | Klap | Descript |
+| Feature | HPBShorts | Opus Clip | CapCut | Vizard | Klap | Descript |
 |---------|:---:|:---:|:---:|:---:|:---:|:---:|
 | **Price** | **Free** | $15-29/mo | $8/mo | $15-20/mo | $23-63/mo | $24-65/mo |
 | **Self-hosted** | **Yes** | No | No | No | No | No |
@@ -150,7 +147,7 @@ Videos generated with OpenShorts AI Shorts — no camera, no studio, no actors:
 
 ## How Much Does It Cost?
 
-OpenShorts is free. You only pay for the AI APIs you use — and most have generous free tiers:
+HPBShorts is free. You only pay for the AI APIs you use — and most have generous free tiers:
 
 | Service | Free Tier | Paid Cost | Used For |
 |---------|-----------|-----------|----------|
@@ -190,8 +187,8 @@ OpenShorts is free. You only pay for the AI APIs you use — and most have gener
 
 ### 1. Clone
 ```bash
-git clone https://github.com/your-username/OpenShorts.git
-cd OpenShorts
+git clone https://github.com/your-username/HPBShorts.git
+cd HPBShorts
 ```
 
 ### 2. Configure (optional)
@@ -275,8 +272,10 @@ Navigate to **`http://localhost:5175`**
 | `WHISPER_COMPUTE_TYPE` | Optional override for ctranslate2 compute type (`int8`, `float16`, etc.). Empty = auto by device |
 | `SHORTS_PROFILE` | Clip generator profile: `auto`, `hd_fast`, or `4k_max` |
 | `CLIP_MIN_PER_JOB` | Minimum target clips per job (default: `3`) |
-| `CLIP_MAX_PER_JOB` | Maximum target clips per job (default: `6`, absolute cap `6`) |
-| `CLIP_MODE` | Dynamic clip mode: `quality_first`, `balanced` (default), `volume` |
+| `CLIP_MAX_PER_JOB` | Maximum target clips per job (default: `4`, absolute cap `4`) |
+| `CLIP_MODE` | Dynamic clip mode: `quality_first` (default), `balanced`, `volume` |
+| `CLIP_MIN_SCORE_TO_SURFACE` | Minimum `total_score` for surfaced/recommended candidates (default: `60`) |
+| `CLIP_HARD_REJECT_BELOW` | Hard reject threshold for candidate surfacing (default: `40`) |
 | `CLIP_PROVIDER_PRIMARY` | Optional primary provider override for clip analysis (`gemini`, `openai`, `qwen`) |
 | `CLIP_PROVIDER_FALLBACKS` | Optional comma-separated fallback providers for clip analysis (e.g. `openai,qwen`) |
 | `CLIP_PROVIDER_TIMEOUT_SEC` | Timeout per provider attempt before moving to fallback (default: `30`) |
@@ -336,11 +335,13 @@ Example:
 
 ```env
 CLIP_MIN_PER_JOB=3
-CLIP_MAX_PER_JOB=6
-CLIP_MODE=balanced
+CLIP_MAX_PER_JOB=4
+CLIP_MODE=quality_first
+CLIP_MIN_SCORE_TO_SURFACE=60
+CLIP_HARD_REJECT_BELOW=40
 ```
 
-Note: maximum clip count per job is hard-limited to `6`.
+Note: maximum clip count per job is hard-limited to `4`.
 
 ### Provider Auto Fallback (Clip Analysis)
 
@@ -405,13 +406,9 @@ Quality result is saved additively under `quality_gate_v2_by_platform` in clip m
 2. **Create Profile**: Go to [Manage Users](https://app.upload-post.com/manage-users)
 3. **Connect Accounts**: Link TikTok, Instagram, and/or YouTube
 4. **Get API Key**: Navigate to [API Keys](https://app.upload-post.com/api-keys)
-5. **Use in OpenShorts**: Paste the key in Settings
+5. **Use in HPBShorts**: Paste the key in Settings
 
 ---
-
-## Star History
-
-[![Star History Chart](https://api.star-history.com/svg?repos=mutonby/openshorts&type=Date)](https://star-history.com/#mutonby/openshorts&Date)
 
 ## Contributions
 
@@ -419,4 +416,4 @@ Contributions are welcome! Whether it's adding new AI models, improving the lip-
 
 ## License
 
-MIT License. OpenShorts is yours to use, modify, and scale.
+MIT License. HPBShorts is yours to use, modify, and scale.

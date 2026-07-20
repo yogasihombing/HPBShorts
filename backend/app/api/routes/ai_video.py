@@ -2,7 +2,7 @@ import glob
 import os
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, UploadFile, File, Form
 from fastapi.responses import FileResponse
 
 from ...schemas.ai_video import (
@@ -32,6 +32,7 @@ from ...services.autoshorts_skill_adapter import (
     read_autoshorts_clips,
     read_autoshorts_transcript,
     import_video_to_autoshorts_input,
+    import_uploaded_video_to_autoshorts_input,
     list_autoshorts_input_videos,
     run_autoshorts_extract,
     run_autoshorts_hook,
@@ -107,8 +108,13 @@ async def get_ops_health(request: Request):
 async def get_frontend_config():
     # Compatibility endpoint for frontend upload mode toggle.
     disable_youtube_url = is_truthy(os.environ.get("DISABLE_YOUTUBE_URL", "false"))
+    try:
+        max_file_size_mb = int(os.environ.get("MAX_FILE_SIZE_MB", "4096"))
+    except (ValueError, TypeError):
+        max_file_size_mb = 4096
     return {
         "youtubeUrlEnabled": not disable_youtube_url,
+        "maxFileSizeMb": max_file_size_mb,
         "serverKeys": {
             "gemini": bool(os.environ.get("GEMINI_API_KEY")),
             "openai": bool(os.environ.get("OPENAI_API_KEY")),
@@ -223,6 +229,35 @@ async def autoshorts_import_video(request: Request):
         if msg == "unsupported_extension":
             raise HTTPException(status_code=400, detail="unsupported file extension")
         raise HTTPException(status_code=400, detail="invalid import path")
+
+
+@router.post("/api/autoshorts/import-video-file")
+async def autoshorts_import_video_file(
+    file: UploadFile = File(...),
+    overwrite: bool = Form(False),
+):
+    if not file:
+        raise HTTPException(status_code=422, detail="file wajib diisi")
+    try:
+        content = await file.read()
+        return import_uploaded_video_to_autoshorts_input(
+            filename=file.filename or "video.mp4",
+            content=content,
+            overwrite=bool(overwrite),
+        )
+    except FileNotFoundError as exc:
+        if str(exc) == "skill_not_installed":
+            raise HTTPException(status_code=422, detail="autoshorts skill not installed")
+        raise HTTPException(status_code=404, detail="source file not found")
+    except FileExistsError:
+        raise HTTPException(status_code=409, detail="destination file already exists (set overwrite=true)")
+    except ValueError as exc:
+        msg = str(exc)
+        if msg == "unsupported_extension":
+            raise HTTPException(status_code=400, detail="unsupported file extension")
+        if msg == "empty_file":
+            raise HTTPException(status_code=400, detail="file kosong")
+        raise HTTPException(status_code=400, detail="invalid uploaded file")
 
 
 @router.get("/api/autoshorts/artifacts")

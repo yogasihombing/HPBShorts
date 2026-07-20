@@ -1,7 +1,7 @@
 # NOTES HPBShorts
 
 ## Ringkasan Clip Generator v2
-- Dynamic clip count (max 6): `CLIP_MIN_PER_JOB`, `CLIP_MAX_PER_JOB`, `CLIP_MODE`.
+- Dynamic clip count (max 4): `CLIP_MIN_PER_JOB`, `CLIP_MAX_PER_JOB`, `CLIP_MODE`.
 - Explainable scoring: `score_breakdown`, `selection_reason`.
 - Provider fallback: `CLIP_PROVIDER_PRIMARY`, `CLIP_PROVIDER_FALLBACKS`, `CLIP_PROVIDER_TIMEOUT_SEC`.
 - Batch action: approve/subtitle/hook/publish (idempotent).
@@ -16,16 +16,33 @@ docker compose up --build -d
 docker compose ps
 docker compose logs -f
 ```
+setelah refacktor update code:
+docker compose down
+docker compose up --build -d
 
 ## Workflow Operasional
 1. Generate klip dari `Generator Klip`.
-2. Review skor di card (`Score`, `Top`, `QA`).
-3. Gunakan batch action: approve/subtitle/hook/publish.
-4. Generate/edit platform package per platform.
-5. Publish:
+2. Setelah status `complete`, klik `Re-generate Candidates (Top Score 4)` untuk rerank mode `quality_first`.
+3. Terapkan filter kualitas default permanen:
+   - Ambil `4` klip dengan `total_score` tertinggi.
+   - Prioritas utama `score >= 80`.
+   - `score < 40` = hard reject (jangan publish).
+   - `score 40-59` = fallback/internal, jangan publish kecuali darurat.
+4. Review skor di card (`Score`, `Top`, `Focus`, `QA`), lalu gunakan batch action `approve/subtitle/hook`.
+5. Publish wajib lewat QA:
    - `QA Passed`: lanjut publish.
-   - `QA Warning`: lanjut publish + warning.
-   - `QA Blocked`: perbaiki dulu (subtitle/audio/black frame), lalu publish ulang.
+   - `QA Warning`: lanjut publish + catat warning.
+   - `QA Blocked`: wajib perbaiki dulu (subtitle/audio/black frame), lalu publish ulang.
+6. Jangan publish massal sebelum rerank + filter score + QA.
+
+## SOP Default Permanen (Generator Clip)
+Gunakan ini sebagai standar harian:
+1. Generate selesai (`status=complete`).
+2. Rerank kandidat (`quality_first`).
+3. Pilih top score `4` klip.
+4. QA gate per klip.
+5. Publish hanya klip `passed/warning`.
+6. Klip `blocked` atau score rendah ditahan.
 
 ## Monitoring Harian
 1. Buka tab `Monitoring`.

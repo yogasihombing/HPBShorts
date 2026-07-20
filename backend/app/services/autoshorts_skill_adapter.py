@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import contextlib
+import io
 import os
 import re
 import shutil
@@ -7,10 +9,16 @@ import subprocess
 import json
 import csv
 import zipfile
+import sys
 from datetime import datetime, timezone, timedelta
 from urllib.parse import quote
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
+
+# Inject skill dir into sys.path so autoshorts can be imported directly
+_skill_dir = Path(__file__).parent.parent.parent.parent / "external" / "skill-autoshorts"
+if str(_skill_dir) not in sys.path:
+    sys.path.insert(0, str(_skill_dir))
 
 
 SAFE_COMMANDS = {"pick", "list-processed", "transcribe", "analyze"}
@@ -36,6 +44,19 @@ REQUIRED_ENV_KEYS = [
     "OUTPUT_FOLDER",
     "WHISPER_MODEL",
     "TIMEZONE",
+]
+REQUIRED_ENV_KEYS_CORE = [
+    "INPUT_FOLDER",
+    "OUTPUT_FOLDER",
+    "WHISPER_MODEL",
+    "TIMEZONE",
+]
+REQUIRED_ENV_KEYS_ANALYZE = [
+    "GEMINI_API_KEY",
+]
+REQUIRED_ENV_KEYS_PUBLISH = [
+    "UPLOAD_POST_API_KEY",
+    "UPLOAD_POST_PROFILE",
 ]
 ALLOWED_PUBLISH_PLATFORMS = {"tiktok", "instagram", "youtube"}
 
@@ -228,9 +249,14 @@ def get_autoshorts_status() -> Dict[str, Any]:
     python_exec, venv_available = _resolve_python_exec(skill_root)
     env_values = _read_skill_env_file(env_path)
     missing_env = [key for key in REQUIRED_ENV_KEYS if not env_values.get(key)]
+    missing_env_core = [key for key in REQUIRED_ENV_KEYS_CORE if not env_values.get(key)]
+    missing_env_analyze = [key for key in REQUIRED_ENV_KEYS_ANALYZE if not env_values.get(key)]
+    missing_env_publish = [key for key in REQUIRED_ENV_KEYS_PUBLISH if not env_values.get(key)]
 
     installed = skill_root.exists() and autoshorts_py.exists()
-    safe_to_run = bool(enabled and installed and ffmpeg_available and venv_available and len(missing_env) == 0)
+    safe_to_run = bool(enabled and installed and ffmpeg_available and venv_available and len(missing_env_core) == 0)
+    analyze_ready = bool(safe_to_run and len(missing_env_analyze) == 0)
+    publish_ready = bool(safe_to_run and len(missing_env_publish) == 0 and _get_bool("AUTOSHORTS_ALLOW_PUBLISH", False))
     return {
         "enabled": enabled,
         "installed": installed,
@@ -240,9 +266,14 @@ def get_autoshorts_status() -> Dict[str, Any]:
         "python_available": bool(python_exec),
         "env_available": env_path.exists(),
         "missing_env": missing_env,
+        "missing_env_core": missing_env_core,
+        "missing_env_analyze": missing_env_analyze,
+        "missing_env_publish": missing_env_publish,
         "commands_available": KNOWN_COMMANDS,
         "safe_commands": sorted(SAFE_COMMANDS),
         "safe_to_run": safe_to_run,
+        "analyze_ready": analyze_ready,
+        "publish_ready": publish_ready,
         "allow_publish": _get_bool("AUTOSHORTS_ALLOW_PUBLISH", False),
         "timeout_sec": _get_int("AUTOSHORTS_TIMEOUT_SEC", 120),
     }
@@ -312,6 +343,40 @@ def import_video_to_autoshorts_input(source_path: str, overwrite: bool = False) 
     }
 
 
+def import_uploaded_video_to_autoshorts_input(filename: str, content: bytes, overwrite: bool = False) -> Dict[str, Any]:
+    safe_name = _safe_filename(filename or "video.mp4")
+    ext = Path(safe_name).suffix.lower()
+    if ext not in SUPPORTED_VIDEO_EXTENSIONS:
+        raise ValueError("unsupported_extension")
+    if not content:
+        raise ValueError("empty_file")
+
+    status = get_autoshorts_status()
+    skill_root = Path(status["skill_path"])
+    if not skill_root.exists():
+        raise FileNotFoundError("skill_not_installed")
+    input_dir = _resolve_input_folder(skill_root)
+    input_dir.mkdir(parents=True, exist_ok=True)
+
+    dst = (input_dir / safe_name).resolve()
+    if not str(dst).startswith(str(input_dir.resolve()) + os.sep):
+        raise ValueError("path_traversal_blocked")
+    if dst.exists() and not overwrite:
+        raise FileExistsError("destination_exists")
+    dst.write_bytes(content)
+
+    probe = _probe_video_metadata(dst)
+    return {
+        "ok": True,
+        "copied": True,
+        "source_path": None,
+        "destination_path": str(dst),
+        "filename": safe_name,
+        "overwrite": bool(overwrite),
+        **probe,
+    }
+
+
 def run_autoshorts_preflight() -> Dict[str, Any]:
     status = get_autoshorts_status()
     checks = {
@@ -319,7 +384,7 @@ def run_autoshorts_preflight() -> Dict[str, Any]:
         "ffmpeg": status["ffmpeg_available"],
         "venv": status["venv_available"],
         "env_file": status["env_available"],
-        "required_env_complete": len(status["missing_env"]) == 0,
+        "required_env_complete": len(status.get("missing_env_core") or []) == 0,
         "enabled": status["enabled"],
     }
     return {
@@ -442,6 +507,66 @@ def read_autoshorts_clips(video_path: str, limit_clips: int = 20) -> Dict[str, A
             }
         )
     return {**info, "ok": True, "reason": None, "clips": out, "count": len(out), "limit": safe_limit}
+
+
+def _call_skill_direct(argv: List[str], skill_root: Path) -> Dict[str, Any]:
+    """Call autoshorts command directly via Python module import instead of subprocess."""
+    skill_str = str(skill_root)
+    if skill_str not in sys.path:
+        sys.path.insert(0, skill_str)
+
+    env_values = _read_skill_env_file(skill_root / ".env")
+    saved_env: Dict[str, Any] = {}
+    for k, v in env_values.items():
+        saved_env[k] = os.environ.get(k)
+        if v:
+            os.environ[k] = v
+
+    try:
+        import autoshorts as _autoshorts  # type: ignore[import]
+
+        # Refresh module-level path globals from current env so pick/transcribe/analyze
+        # use the correct INPUT_FOLDER and OUTPUT_FOLDER.
+        _autoshorts.INPUT_FOLDER = Path(
+            os.getenv("INPUT_FOLDER", str(skill_root / "input"))
+        ).expanduser()
+        _autoshorts.OUTPUT_FOLDER = Path(
+            os.getenv("OUTPUT_FOLDER", str(skill_root / "output"))
+        ).expanduser()
+
+        parser = _autoshorts.build_parser()
+        parsed = parser.parse_args(argv)
+
+        stdout_buf = io.StringIO()
+        stderr_buf = io.StringIO()
+        returncode = 0
+        try:
+            with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):
+                parsed.func(parsed)
+        except SystemExit as exc:
+            code = exc.code
+            if code is None or code == 0:
+                returncode = 0
+            else:
+                returncode = 1
+                if isinstance(code, str):
+                    stderr_buf.write(code + "\n")
+        except Exception as exc:
+            returncode = 1
+            stderr_buf.write(f"{type(exc).__name__}: {exc}\n")
+
+        return {
+            "ok": returncode == 0,
+            "stdout": sanitize_autoshorts_output(stdout_buf.getvalue()),
+            "stderr": sanitize_autoshorts_output(stderr_buf.getvalue()),
+            "returncode": returncode,
+        }
+    finally:
+        for k, v in saved_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
 
 def _run_skill_cli(command_line: List[str], skill_root: Path) -> Dict[str, Any]:
@@ -1199,25 +1324,17 @@ def run_autoshorts_extract(video_path: str, clip_id: Any) -> Dict[str, Any]:
     skill_root, _input_dir, output_dir, src, slug = _resolve_action_context(video_path)
     candidate_info = read_autoshorts_clip_candidate(video_path, clip_id)
     candidate = candidate_info["candidate"]
-    python_exec, _venv = _resolve_python_exec(skill_root)
-    if not python_exec:
-        raise RuntimeError("python_not_found")
 
     paths = _candidate_paths(output_dir, slug, candidate["id"])
     paths["base_dir"].mkdir(parents=True, exist_ok=True)
-    command_line = [
-        str(python_exec),
-        str(skill_root / "autoshorts.py"),
+    argv = [
         "extract",
         str(src),
-        "--start",
-        str(candidate["start"]),
-        "--end",
-        str(candidate["end"]),
-        "--output",
-        str(paths["raw_clip"]),
+        "--start", str(candidate["start"]),
+        "--end", str(candidate["end"]),
+        "--output", str(paths["raw_clip"]),
     ]
-    result = _run_skill_cli(command_line, skill_root)
+    result = _call_skill_direct(argv, skill_root)
     return {
         "ok": result["ok"],
         "command": "extract",
@@ -1237,9 +1354,6 @@ def run_autoshorts_hook(video_path: str, clip_id: Any) -> Dict[str, Any]:
     skill_root, _input_dir, output_dir, _src, slug = _resolve_action_context(video_path)
     candidate_info = read_autoshorts_clip_candidate(video_path, clip_id)
     candidate = candidate_info["candidate"]
-    python_exec, _venv = _resolve_python_exec(skill_root)
-    if not python_exec:
-        raise RuntimeError("python_not_found")
 
     paths = _candidate_paths(output_dir, slug, candidate["id"])
     if not paths["raw_clip"].exists():
@@ -1254,19 +1368,14 @@ def run_autoshorts_hook(video_path: str, clip_id: Any) -> Dict[str, Any]:
         else:
             duration = 3.0
 
-    command_line = [
-        str(python_exec),
-        str(skill_root / "autoshorts.py"),
+    argv = [
         "hook",
         str(paths["raw_clip"]),
-        "--text",
-        hook_text,
-        "--duration",
-        str(duration),
-        "--output",
-        str(paths["final_clip"]),
+        "--text", hook_text,
+        "--duration", str(duration),
+        "--output", str(paths["final_clip"]),
     ]
-    result = _run_skill_cli(command_line, skill_root)
+    result = _call_skill_direct(argv, skill_root)
     return {
         "ok": result["ok"],
         "command": "hook",
@@ -1286,22 +1395,16 @@ def run_autoshorts_preview(video_path: str, clip_id: Any) -> Dict[str, Any]:
     skill_root, _input_dir, output_dir, _src, slug = _resolve_action_context(video_path)
     candidate_info = read_autoshorts_clip_candidate(video_path, clip_id)
     candidate = candidate_info["candidate"]
-    python_exec, _venv = _resolve_python_exec(skill_root)
-    if not python_exec:
-        raise RuntimeError("python_not_found")
 
     paths = _candidate_paths(output_dir, slug, candidate["id"])
     if not paths["final_clip"].exists():
         raise FileNotFoundError("final_clip_not_found")
-    command_line = [
-        str(python_exec),
-        str(skill_root / "autoshorts.py"),
+    argv = [
         "preview",
         str(paths["final_clip"]),
-        "--output",
-        str(paths["preview_image"]),
+        "--output", str(paths["preview_image"]),
     ]
-    result = _run_skill_cli(command_line, skill_root)
+    result = _call_skill_direct(argv, skill_root)
     return {
         "ok": result["ok"],
         "command": "preview",
@@ -1384,15 +1487,12 @@ def run_autoshorts_command(command: str, args: Dict[str, Any] | None = None, dry
     skill_root = Path(status["skill_path"])
     input_dir = _resolve_input_folder(skill_root)
     output_dir = _resolve_output_folder(skill_root)
-    python_exec, _venv = _resolve_python_exec(skill_root)
-    if not python_exec:
-        raise RuntimeError("python_not_found")
 
-    command_line: List[str] = [str(python_exec), str(skill_root / "autoshorts.py"), cmd]
+    argv: List[str] = [cmd]
     selected_video: Path | None = None
     if cmd in {"transcribe", "analyze"}:
         selected_video = _resolve_video_path_for_command(args, input_dir)
-        command_line.append(str(selected_video))
+        argv.append(str(selected_video))
 
     if dry_run:
         artifacts: List[str] = []
@@ -1402,9 +1502,9 @@ def run_autoshorts_command(command: str, args: Dict[str, Any] | None = None, dry
                 artifacts.append(str((output_dir / slug / "transcript.json").resolve()))
             if cmd == "analyze":
                 artifacts.append(str((output_dir / slug / "clips.json").resolve()))
-        return {"ok": True, "dry_run": True, "command": cmd, "stdout": "", "stderr": "", "artifacts": artifacts, "argv": command_line}
+        return {"ok": True, "dry_run": True, "command": cmd, "stdout": "", "stderr": "", "artifacts": artifacts, "argv": argv}
 
-    result = _run_skill_cli(command_line, skill_root)
+    result = _call_skill_direct(argv, skill_root)
 
     artifacts: List[str] = []
     if selected_video is not None:
@@ -1419,7 +1519,7 @@ def run_autoshorts_command(command: str, args: Dict[str, Any] | None = None, dry
         "ok": result["ok"],
         "dry_run": False,
         "command": cmd,
-        "argv": command_line,
+        "argv": argv,
         "returncode": result["returncode"],
         "stdout": result["stdout"],
         "stderr": result["stderr"],

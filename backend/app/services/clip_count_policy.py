@@ -5,9 +5,12 @@ from typing import Any, Dict, Iterable, List, Tuple
 
 
 DEFAULT_CLIP_MIN_PER_JOB = 3
-DEFAULT_CLIP_MAX_PER_JOB = 6
-ABSOLUTE_CLIP_MAX_PER_JOB = 6
+DEFAULT_CLIP_MAX_PER_JOB = 4
+ABSOLUTE_CLIP_MAX_PER_JOB = 4
 ALLOWED_CLIP_MODES = {"quality_first", "balanced", "volume"}
+DEFAULT_CLIP_MODE = "quality_first"
+DEFAULT_CLIP_MIN_SCORE_TO_SURFACE = 60.0
+DEFAULT_CLIP_HARD_REJECT_BELOW = 40.0
 
 
 @dataclass(frozen=True)
@@ -15,6 +18,12 @@ class ClipCountConfig:
     min_per_job: int
     max_per_job: int
     mode: str
+
+
+@dataclass(frozen=True)
+class ClipScoreThresholdConfig:
+    min_score_to_surface: float
+    hard_reject_below: float
 
 
 def _parse_int(raw: Any, fallback: int) -> int:
@@ -39,11 +48,47 @@ def resolve_clip_count_config(env: Dict[str, Any]) -> ClipCountConfig:
     if min_raw > max_raw:
         min_raw = max_raw
 
-    mode_raw = str(env.get("CLIP_MODE", "balanced") or "balanced").strip().lower()
+    mode_raw = str(env.get("CLIP_MODE", DEFAULT_CLIP_MODE) or DEFAULT_CLIP_MODE).strip().lower()
     if mode_raw not in ALLOWED_CLIP_MODES:
-        mode_raw = "balanced"
+        mode_raw = DEFAULT_CLIP_MODE
 
     return ClipCountConfig(min_per_job=min_raw, max_per_job=max_raw, mode=mode_raw)
+
+
+def _parse_float(raw: Any, fallback: float) -> float:
+    try:
+        return float(str(raw).strip())
+    except Exception:
+        return float(fallback)
+
+
+def resolve_clip_score_threshold_config(env: Dict[str, Any]) -> ClipScoreThresholdConfig:
+    min_score = _parse_float(
+        env.get("CLIP_MIN_SCORE_TO_SURFACE"),
+        DEFAULT_CLIP_MIN_SCORE_TO_SURFACE,
+    )
+    hard_reject = _parse_float(
+        env.get("CLIP_HARD_REJECT_BELOW"),
+        DEFAULT_CLIP_HARD_REJECT_BELOW,
+    )
+
+    if min_score < 0:
+        min_score = DEFAULT_CLIP_MIN_SCORE_TO_SURFACE
+    if min_score > 100:
+        min_score = 100.0
+
+    if hard_reject < 0:
+        hard_reject = DEFAULT_CLIP_HARD_REJECT_BELOW
+    if hard_reject > 100:
+        hard_reject = 100.0
+
+    if hard_reject > min_score:
+        hard_reject = min_score
+
+    return ClipScoreThresholdConfig(
+        min_score_to_surface=float(min_score),
+        hard_reject_below=float(hard_reject),
+    )
 
 
 def clip_rank_score(clip: Dict[str, Any]) -> float:
@@ -127,3 +172,29 @@ def select_dynamic_clips(
 
     return selected, target
 
+
+def split_clips_by_score_threshold(
+    clips: List[Dict[str, Any]],
+    threshold_cfg: ClipScoreThresholdConfig,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    surfaced: List[Dict[str, Any]] = []
+    fallback: List[Dict[str, Any]] = []
+
+    for clip in clips:
+        item = dict(clip)
+        score = float(item.get("score_breakdown", {}).get("total_score") or 0.0)
+        if score < threshold_cfg.hard_reject_below:
+            item["surface_status"] = "hard_rejected"
+            item["viral_recommended"] = False
+            fallback.append(item)
+            continue
+        if score < threshold_cfg.min_score_to_surface:
+            item["surface_status"] = "fallback"
+            item["viral_recommended"] = False
+            fallback.append(item)
+            continue
+        item["surface_status"] = "recommended"
+        item["viral_recommended"] = True
+        surfaced.append(item)
+
+    return surfaced, fallback

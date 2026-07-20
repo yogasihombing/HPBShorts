@@ -24,7 +24,9 @@ class PlatformPackagingTests(unittest.TestCase):
     def test_generate_package_success_and_fallback(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             _write_meta(tmpdir, "job-p1", [{"video_url": "/videos/job-p1/a.mp4"}])
-            with patch.object(legacy_app, "OUTPUT_DIR", tmpdir):
+            with patch.object(legacy_app, "OUTPUT_DIR", tmpdir), patch.object(
+                legacy_app, "_generate_ai_platform_package_payload", return_value=None
+            ):
                 out = asyncio.run(
                     legacy_app.generate_platform_packages(
                         legacy_app.PlatformPackagesGenerateRequest(
@@ -39,6 +41,33 @@ class PlatformPackagingTests(unittest.TestCase):
             pkg = out["results"][0]["platforms"]["tiktok"]
             self.assertIn("title", pkg)
             self.assertEqual(pkg["source"], "static_fallback")
+
+    def test_generate_package_uses_ai_payload_when_available(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            _write_meta(tmpdir, "job-ai", [{"video_url": "/videos/job-ai/a.mp4"}])
+            ai_payload = {
+                "tiktok": {
+                    "title": "Hook Spesifik",
+                    "caption": "Caption AI yang relevan.",
+                    "hashtags": ["#ai", "#shorts", "#viral"],
+                }
+            }
+            with patch.object(legacy_app, "OUTPUT_DIR", tmpdir), patch.object(
+                legacy_app, "_generate_ai_platform_package_payload", return_value=ai_payload
+            ):
+                out = asyncio.run(
+                    legacy_app.generate_platform_packages(
+                        legacy_app.PlatformPackagesGenerateRequest(
+                            job_id="job-ai",
+                            clip_ids=["clip_1"],
+                            platforms=["tiktok"],
+                            force_regenerate=True,
+                        )
+                    )
+                )
+            pkg = out["results"][0]["platforms"]["tiktok"]
+            self.assertEqual(pkg["source"], "ai")
+            self.assertEqual(pkg["title"], "Hook Spesifik")
 
     def test_force_regenerate_false_does_not_overwrite(self):
         with tempfile.TemporaryDirectory() as tmpdir:

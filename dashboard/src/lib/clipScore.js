@@ -59,3 +59,23 @@ export function getSelectionReason(clip) {
   return 'Belum ada alasan pemilihan untuk clip ini.';
 }
 
+export function getLowestScoreComponent(scoreBreakdown) {
+  const top = getTopScoreComponents(scoreBreakdown, SCORE_COMPONENT_KEYS.length);
+  if (!top.length) return null;
+  const sorted = [...top].sort((a, b) => a.value - b.value);
+  return sorted[0] || null;
+}
+
+export function getScoreRecommendation(scoreBreakdown) {
+  const lowest = getLowestScoreComponent(scoreBreakdown);
+  if (!lowest) {
+    return 'Belum ada data skor. Jalankan generate ulang kandidat untuk analisis lebih detail.';
+  }
+  const key = String(lowest.key || '');
+  if (key === 'clarity') return 'Clarity rendah: trim jeda awal 1-2 detik dan fokus kalimat pembuka.';
+  if (key === 'cta_presence') return 'CTA rendah: tambahkan ajakan aksi singkat di penutup.';
+  if (key === 'hook_strength') return 'Hook rendah: ganti 3-5 kata pertama dengan kalimat pemicu rasa penasaran.';
+  if (key === 'emotion_shift') return 'Emotion shift rendah: pilih momen dengan perubahan emosi yang lebih terasa.';
+  if (key === 'novelty') return 'Novelty rendah: cari angle yang lebih unik atau kontra-intuitif.';
+  return 'Perkuat komponen skor terendah untuk meningkatkan potensi performa clip.';
+}

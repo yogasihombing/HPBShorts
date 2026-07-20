@@ -8,18 +8,37 @@ export default function MediaInput({ onProcess, isProcessing }) {
     const [url, setUrl] = useState('');
     const [file, setFile] = useState(null);
     const [acknowledged, setAcknowledged] = useState(false);
+    const [maxFileSizeMb, setMaxFileSizeMb] = useState(4096);
+    const [fileSizeError, setFileSizeError] = useState('');
 
     useEffect(() => {
         fetch(getApiUrl('/api/config'))
             .then((r) => r.ok ? r.json() : null)
             .then((cfg) => {
-                if (cfg && cfg.youtubeUrlEnabled === false) {
+                if (!cfg) return;
+                if (cfg.youtubeUrlEnabled === false) {
                     setYoutubeUrlEnabled(false);
                     setMode('file');
                 }
+                if (cfg.maxFileSizeMb) setMaxFileSizeMb(cfg.maxFileSizeMb);
             })
             .catch(() => {});
     }, []);
+
+    const validateAndSetFile = (f) => {
+        if (!f) { setFile(null); setFileSizeError(''); return; }
+        const limitBytes = maxFileSizeMb * 1024 * 1024;
+        if (f.size > limitBytes) {
+            const limitLabel = maxFileSizeMb >= 1024
+                ? `${(maxFileSizeMb / 1024).toFixed(0)} GB`
+                : `${maxFileSizeMb} MB`;
+            setFileSizeError(`File terlalu besar. Maksimal ${limitLabel}.`);
+            setFile(null);
+        } else {
+            setFileSizeError('');
+            setFile(f);
+        }
+    };
 
     const handleSubmit = (e) => {
         e.preventDefault();
@@ -34,8 +53,8 @@ export default function MediaInput({ onProcess, isProcessing }) {
     const handleDrop = (e) => {
         e.preventDefault();
         if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-            setFile(e.dataTransfer.files[0]);
             setMode('file');
+            validateAndSetFile(e.dataTransfer.files[0]);
         }
     };
 
@@ -102,15 +121,21 @@ export default function MediaInput({ onProcess, isProcessing }) {
                                 <input
                                     type="file"
                                     accept="video/*"
-                                    onChange={(e) => setFile(e.target.files?.[0] || null)}
+                                    onChange={(e) => validateAndSetFile(e.target.files?.[0] || null)}
                                     className="hidden"
                                 />
                                 <Upload className="mx-auto mb-3 text-zinc-500" size={24} />
                                 <p className="text-zinc-400">Klik untuk unggah atau seret-lepas</p>
-                                <p className="text-xs text-zinc-600 mt-1">MP4, MOV hingga 500MB</p>
+                                <p className="text-xs text-zinc-600 mt-1">
+                                    MP4, MOV hingga {maxFileSizeMb >= 1024 ? `${(maxFileSizeMb / 1024).toFixed(0)} GB` : `${maxFileSizeMb} MB`}
+                                </p>
                             </label>
                         )}
                     </div>
+                )}
+
+                {fileSizeError && (
+                    <p className="mt-2 text-xs text-red-400">{fileSizeError}</p>
                 )}
 
                 <label className="flex items-start gap-2 mt-5 text-xs text-zinc-400 cursor-pointer select-none">

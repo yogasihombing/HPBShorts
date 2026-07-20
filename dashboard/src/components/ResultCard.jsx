@@ -4,8 +4,7 @@ import { getApiUrl } from '../config';
 import SubtitleModal from './SubtitleModal';
 import HookModal from './HookModal';
 import TranslateModal from './TranslateModal';
-import { renderInBrowser } from '../lib/renderInBrowser';
-import { getClipTotalScore, getTopScoreComponents, getSelectionReason } from '../lib/clipScore';
+import { getClipTotalScore, getLowestScoreComponent, getScoreRecommendation, getTopScoreComponents, getSelectionReason } from '../lib/clipScore';
 import { getClipPackage, normalizeHashtagInput, packageSourceLabel } from '../lib/platformPackages';
 import { getQaStatus, qaBadgeLabel } from '../lib/qualityGate';
 
@@ -16,6 +15,7 @@ export default function ResultCard({
     uploadPostKey,
     uploadUserId,
     geminiApiKey,
+    serverGeminiKeyAvailable = false,
     elevenLabsKey,
     onPlay,
     onPause,
@@ -48,20 +48,75 @@ export default function ResultCard({
     const [showHookModal, setShowHookModal] = useState(false);
     const [showTranslateModal, setShowTranslateModal] = useState(false);
     const [editError, setEditError] = useState(null);
+    const [localQaResult, setLocalQaResult] = useState(null);
+    const [isRunningQa, setIsRunningQa] = useState(false);
 
     const [clipDuration, setClipDuration] = useState(clip.end && clip.start ? clip.end - clip.start : 30);
     const [packagePlatform, setPackagePlatform] = useState('tiktok');
     const [packageDraft, setPackageDraft] = useState({ title: '', caption: '', hashtags: '' });
     const [packageSource, setPackageSource] = useState('');
     const [packageLoading, setPackageLoading] = useState(false);
+    const [localPackages, setLocalPackages] = useState(() => (
+        clip?.platform_packages && typeof clip.platform_packages === 'object' ? clip.platform_packages : {}
+    ));
 
     // Accumulate Remotion layers across operations
     const [activeLayers, setActiveLayers] = useState({ subtitles: null, hook: null, effects: null });
     const totalScore = getClipTotalScore(clip);
     const topComponents = getTopScoreComponents(clip?.score_breakdown, 2);
     const selectionReason = getSelectionReason(clip);
-    const qaStatus = getQaStatus(clip);
-    const currentPackage = getClipPackage(clip, packagePlatform);
+    const lowestScoreComponent = getLowestScoreComponent(clip?.score_breakdown);
+    const scoreRecommendation = getScoreRecommendation(clip?.score_breakdown);
+    // Merge local QA result so UI updates immediately after running QA
+    const mergedClip = localQaResult ? { ...clip, qa_last: localQaResult } : clip;
+    const qaStatus = getQaStatus(mergedClip);
+    const qaBlocked = qaStatus === 'blocked';
+    const qaReason = (() => {
+        const byPlatform = mergedClip?.quality_gate_v2_by_platform;
+        if (byPlatform && typeof byPlatform === 'object') {
+            const first = Object.values(byPlatform)[0];
+            const checks = Array.isArray(first?.checks) ? first.checks : [];
+            const failed = checks.find((c) => String(c?.status || '') === 'fail');
+            const reason = String(failed?.reason || first?.status || '').trim();
+            if (reason) return reason;
+        }
+        const errors = Array.isArray(mergedClip?.qa_last?.errors) ? mergedClip.qa_last.errors : [];
+        return String(errors[0] || '').trim();
+    })();
+    const [selectedHookId, setSelectedHookId] = useState(() => String(clip?.selected_hook_id || ''));
+    const hookVariants = Array.isArray(clip?.hook_variants) ? clip.hook_variants : [];
+    const currentPackage = getClipPackage({ ...clip, platform_packages: localPackages }, packagePlatform);
+
+    const parseApiError = async (res, fallback = 'Permintaan gagal') => {
+        const text = await res.text().catch(() => '');
+        if (!text) return fallback;
+        try {
+            const parsed = JSON.parse(text);
+            const detail = parsed?.detail;
+            if (typeof detail === 'string') return detail;
+            if (detail) return JSON.stringify(detail);
+        } catch (_) {
+            return text;
+        }
+        return text;
+    };
+
+    const getActionInputFilename = () => {
+        if (!currentVideoUrl || currentVideoUrl.startsWith('blob:')) return undefined;
+        const normalized = currentVideoUrl.split('?')[0];
+        return normalized.split('/').pop() || undefined;
+    };
+
+    const applyPackageToLocalState = (platform, pkg) => {
+        if (!pkg || typeof pkg !== 'object') return;
+        setLocalPackages((prev) => ({ ...prev, [platform]: pkg }));
+        setPackageDraft({
+            title: String(pkg.title || ''),
+            caption: String(pkg.caption || ''),
+            hashtags: Array.isArray(pkg.hashtags) ? pkg.hashtags.join(' ') : '',
+        });
+        setPackageSource(String(pkg.source || ''));
+    };
 
     // Fetch clip duration from transcript endpoint
     useEffect(() => {
@@ -73,6 +128,12 @@ export default function ResultCard({
             })
             .catch(() => {});
     }, [jobId, index]);
+
+    useEffect(() => {
+        setCurrentVideoUrl(originalVideoUrl);
+        setActiveLayers({ subtitles: null, hook: null, effects: null });
+        setLocalPackages(clip?.platform_packages && typeof clip.platform_packages === 'object' ? clip.platform_packages : {});
+    }, [originalVideoUrl, clip?.platform_packages]);
 
     // Initialize/Reset form when modal opens
     useEffect(() => {
@@ -86,19 +147,22 @@ export default function ResultCard({
     }, [showModal, clip]);
 
     useEffect(() => {
-        const pkg = getClipPackage(clip, packagePlatform);
-        if (!pkg) {
+        if (!currentPackage) {
             setPackageDraft({ title: '', caption: '', hashtags: '' });
             setPackageSource('');
             return;
         }
         setPackageDraft({
-            title: String(pkg.title || ''),
-            caption: String(pkg.caption || ''),
-            hashtags: Array.isArray(pkg.hashtags) ? pkg.hashtags.join(' ') : '',
+            title: String(currentPackage.title || ''),
+            caption: String(currentPackage.caption || ''),
+            hashtags: Array.isArray(currentPackage.hashtags) ? currentPackage.hashtags.join(' ') : '',
         });
-        setPackageSource(String(pkg.source || ''));
-    }, [clip, packagePlatform]);
+        setPackageSource(String(currentPackage.source || ''));
+    }, [currentPackage, packagePlatform]);
+
+    useEffect(() => {
+        setSelectedHookId(String(clip?.selected_hook_id || ''));
+    }, [clip?.selected_hook_id]);
 
     const handleGeneratePackage = async () => {
         setPackageLoading(true);
@@ -110,23 +174,18 @@ export default function ResultCard({
                     job_id: jobId,
                     clip_ids: [`clip_${index + 1}`],
                     platforms: [packagePlatform],
-                    force_regenerate: false,
+                    force_regenerate: true,
                 }),
             });
-            if (!res.ok) throw new Error(await res.text());
+            if (!res.ok) throw new Error(await parseApiError(res, 'Generate package gagal'));
             const data = await res.json();
-            const pkg = data?.results?.[0]?.platforms?.[packagePlatform];
-            if (pkg) {
-                setPackageDraft({
-                    title: String(pkg.title || ''),
-                    caption: String(pkg.caption || ''),
-                    hashtags: Array.isArray(pkg.hashtags) ? pkg.hashtags.join(' ') : '',
-                });
-                setPackageSource(String(pkg.source || ''));
-            }
+            const result0 = data?.results?.[0];
+            if (result0?.status === 'failed') throw new Error(`Generate package gagal: ${result0?.reason || 'clip tidak ditemukan di metadata'}`);
+            const pkg = result0?.platforms?.[packagePlatform];
+            if (!pkg || typeof pkg !== 'object') throw new Error('Package tidak dihasilkan — pastikan metadata job tersedia di server.');
+            applyPackageToLocalState(packagePlatform, pkg);
         } catch (e) {
             setEditError(e.message);
-            setTimeout(() => setEditError(null), 4000);
         } finally {
             setPackageLoading(false);
         }
@@ -149,22 +208,31 @@ export default function ResultCard({
                     },
                 }),
             });
-            if (!res.ok) throw new Error(await res.text());
+            if (!res.ok) throw new Error(await parseApiError(res, 'Save edit gagal'));
             const data = await res.json();
             const pkg = data?.package;
-            if (pkg) {
-                setPackageDraft({
-                    title: String(pkg.title || ''),
-                    caption: String(pkg.caption || ''),
-                    hashtags: Array.isArray(pkg.hashtags) ? pkg.hashtags.join(' ') : '',
-                });
-                setPackageSource(String(pkg.source || 'manual'));
-            }
+            if (!pkg || typeof pkg !== 'object') throw new Error('Package tidak tersimpan — respons server tidak valid.');
+            applyPackageToLocalState(packagePlatform, { ...pkg, source: pkg.source || 'manual' });
         } catch (e) {
             setEditError(e.message);
-            setTimeout(() => setEditError(null), 4000);
         } finally {
             setPackageLoading(false);
+        }
+    };
+
+    const handleRunQa = async () => {
+        if (!jobId) return;
+        setIsRunningQa(true);
+        setEditError(null);
+        try {
+            const res = await fetch(getApiUrl(`/api/qa/${jobId}/${index}`));
+            if (!res.ok) throw new Error(await parseApiError(res, 'QA gagal'));
+            const data = await res.json();
+            setLocalQaResult(data);
+        } catch (e) {
+            setEditError(`QA gagal: ${e.message}`);
+        } finally {
+            setIsRunningQa(false);
         }
     };
 
@@ -172,23 +240,23 @@ export default function ResultCard({
         setIsEditing(true);
         setEditError(null);
         try {
-            const apiKey = geminiApiKey || localStorage.getItem('gemini_key');
+            const apiKey = geminiApiKey || localStorage.getItem('gemini_key') || '';
 
-            if (!apiKey) {
+            if (!apiKey && !serverGeminiKeyAvailable) {
                 throw new Error("API Key Gemini belum diatur. Silakan atur di Pengaturan.");
             }
+
+            const headers = { 'Content-Type': 'application/json' };
+            if (apiKey) headers['X-Gemini-Key'] = apiKey;
 
             // Try Remotion effects endpoint first
             const effectsRes = await fetch(getApiUrl('/api/effects/generate'), {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-Gemini-Key': apiKey
-                },
+                headers,
                 body: JSON.stringify({
                     job_id: jobId,
                     clip_index: index,
-                    input_filename: currentVideoUrl.split('/').pop()
+                    input_filename: getActionInputFilename()
                 })
             });
 
@@ -197,7 +265,8 @@ export default function ResultCard({
                 if (data.effects && data.effects.segments) {
                     const newLayers = { ...activeLayers, effects: data.effects };
                     setActiveLayers(newLayers);
-                    const blobUrl = await renderInBrowser({
+                    const { renderInBrowser: render } = await import('../lib/renderInBrowser');
+                    const blobUrl = await render({
                         videoUrl: originalVideoUrl,
                         durationInSeconds: clipDuration,
                         subtitles: newLayers.subtitles,
@@ -213,25 +282,16 @@ export default function ResultCard({
             // Fallback: legacy FFmpeg edit endpoint
             const res = await fetch(getApiUrl('/api/edit'), {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-Gemini-Key': apiKey
-                },
+                headers,
                 body: JSON.stringify({
                     job_id: jobId,
                     clip_index: index,
-                    input_filename: currentVideoUrl.split('/').pop()
+                    input_filename: getActionInputFilename()
                 })
             });
 
             if (!res.ok) {
-                const errText = await res.text();
-                try {
-                    const jsonErr = JSON.parse(errText);
-                    throw new Error(jsonErr.detail || errText);
-                } catch (e) {
-                    throw new Error(errText);
-                }
+                throw new Error(await parseApiError(res, 'Edit otomatis gagal'));
             }
 
             const data = await res.json();
@@ -258,7 +318,8 @@ export default function ResultCard({
                 // Accumulate layer and render all layers together
                 const newLayers = { ...activeLayers, subtitles: options.remotion };
                 setActiveLayers(newLayers);
-                const blobUrl = await renderInBrowser({
+                const { renderInBrowser: render } = await import('../lib/renderInBrowser');
+                const blobUrl = await render({
                     videoUrl: originalVideoUrl,
                     durationInSeconds: clipDuration,
                     subtitles: newLayers.subtitles,
@@ -286,7 +347,7 @@ export default function ResultCard({
                     border_width: options.borderWidth,
                     bg_color: options.bgColor,
                     bg_opacity: options.bgOpacity,
-                    input_filename: currentVideoUrl.split('/').pop()
+                    input_filename: getActionInputFilename()
                 })
             });
 
@@ -313,7 +374,8 @@ export default function ResultCard({
                 // Accumulate layer and render all layers together
                 const newLayers = { ...activeLayers, hook: hookData.remotion };
                 setActiveLayers(newLayers);
-                const blobUrl = await renderInBrowser({
+                const { renderInBrowser: render } = await import('../lib/renderInBrowser');
+                const blobUrl = await render({
                     videoUrl: originalVideoUrl,
                     durationInSeconds: clipDuration,
                     subtitles: newLayers.subtitles,
@@ -340,7 +402,7 @@ export default function ResultCard({
                     text: payload.text,
                     position: payload.position,
                     size: payload.size,
-                    input_filename: currentVideoUrl.split('/').pop()
+                    input_filename: getActionInputFilename()
                 })
             });
 
@@ -356,6 +418,28 @@ export default function ResultCard({
             setTimeout(() => setEditError(null), 5000);
         } finally {
             setIsHooking(false);
+        }
+    };
+
+    const handleSelectHookVariant = async (hookId) => {
+        if (!hookId || !jobId) return;
+        const previousHookId = selectedHookId;
+        setSelectedHookId(hookId);
+        try {
+            const res = await fetch(getApiUrl('/api/clip/hook/select'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    job_id: jobId,
+                    clip_index: index,
+                    hook_id: hookId,
+                }),
+            });
+            if (!res.ok) throw new Error(await res.text());
+        } catch (e) {
+            setSelectedHookId(previousHookId);
+            setEditError(e.message || 'Gagal memilih hook');
+            setTimeout(() => setEditError(null), 4000);
         }
     };
 
@@ -375,7 +459,7 @@ export default function ResultCard({
                 job_id: jobId,
                 clip_index: index,
                 target_language: options.targetLanguage,
-                input_filename: currentVideoUrl.split('/').pop()
+                input_filename: getActionInputFilename()
             };
             console.log('[Translate] Request body:', requestBody);
             console.log('[Translate] Sending request to /api/translate');
@@ -467,13 +551,7 @@ export default function ResultCard({
             });
 
             if (!res.ok) {
-                const errText = await res.text();
-                try {
-                    const jsonErr = JSON.parse(errText);
-                    throw new Error(jsonErr.detail || errText);
-                } catch (e) {
-                    throw new Error(errText);
-                }
+                throw new Error(await parseApiError(res, 'Publish gagal'));
             }
 
             setPostResult({ success: true, msg: isScheduling ? "Berhasil dijadwalkan!" : "Berhasil dipublikasikan!" });
@@ -566,9 +644,25 @@ export default function ResultCard({
                             }`}>
                                 {qaBadgeLabel(qaStatus)}
                             </span>
+                            <button
+                                type="button"
+                                onClick={handleRunQa}
+                                disabled={isRunningQa}
+                                className="px-1.5 py-0.5 text-[9px] rounded border border-blue-500/30 text-blue-300 hover:bg-blue-500/10 disabled:opacity-50 shrink-0"
+                            >
+                                {isRunningQa ? '...' : 'Run QA'}
+                            </button>
                         </div>
                         <p className="mt-1 text-[11px] text-zinc-500 line-clamp-1" title={selectionReason}>
                             {selectionReason}
+                        </p>
+                        {qaBlocked && (
+                            <p className="mt-1 text-[11px] text-red-300 line-clamp-2" title={qaReason || 'Publish diblokir oleh Quality Gate v2'}>
+                                QA blocked: {qaReason || 'Periksa kualitas clip sebelum publish.'}
+                            </p>
+                        )}
+                        <p className="mt-1 text-[11px] text-zinc-400 line-clamp-2" title={scoreRecommendation}>
+                            Focus: {lowestScoreComponent ? `${lowestScoreComponent.label} ${lowestScoreComponent.value}` : 'n/a'} - {scoreRecommendation}
                         </p>
                     </div>
                     <div className="flex flex-wrap gap-2 text-[10px] text-zinc-500 font-mono">
@@ -586,7 +680,7 @@ export default function ResultCard({
                             <Youtube size={12} className="shrink-0" /> <span className="truncate">Judul YouTube</span>
                         </div>
                         <p className="text-xs text-zinc-300 select-all break-words">
-                            {clip.video_title_for_youtube_short || "Video Short Viral"}
+                            {localPackages?.youtube?.title || clip.video_title_for_youtube_short || "Video Short Viral"}
                         </p>
                     </div>
 
@@ -599,7 +693,7 @@ export default function ResultCard({
                             <span className="truncate">Keterangan</span>
                         </div>
                         <p className="text-xs text-zinc-300 line-clamp-3 hover:line-clamp-none transition-all cursor-pointer select-all break-words">
-                            {clip.video_description_for_tiktok || clip.video_description_for_instagram}
+                            {localPackages?.[packagePlatform]?.caption || clip.video_description_for_tiktok || clip.video_description_for_instagram}
                         </p>
                     </div>
 
@@ -651,6 +745,28 @@ export default function ResultCard({
                             </button>
                         </div>
                     </div>
+
+                    {hookVariants.length > 0 && (
+                        <div className="bg-black/20 rounded-lg p-3 border border-white/5">
+                            <div className="text-[10px] font-bold text-amber-300 mb-2 uppercase tracking-wide">Hook Variants</div>
+                            <div className="space-y-2">
+                                {hookVariants.map((hook) => (
+                                    <button
+                                        key={String(hook?.id)}
+                                        type="button"
+                                        onClick={() => handleSelectHookVariant(String(hook?.id || ''))}
+                                        className={`w-full text-left rounded border px-2 py-1 text-xs ${
+                                            selectedHookId === String(hook?.id || '')
+                                                ? 'border-amber-400/60 bg-amber-500/10 text-amber-100'
+                                                : 'border-white/10 text-zinc-300'
+                                        }`}
+                                    >
+                                        <div className="line-clamp-2 break-words">{String(hook?.text || '')}</div>
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    )}
                 </div>
 
                 {/* Error Message */}
@@ -701,6 +817,7 @@ export default function ResultCard({
 
                     <button
                         onClick={() => setShowModal(true)}
+                        disabled={qaBlocked}
                         className="col-span-1 py-2 bg-primary hover:bg-blue-600 text-white rounded-lg text-xs font-bold shadow-lg shadow-primary/20 transition-all active:scale-[0.98] flex items-center justify-center gap-2 truncate px-2"
                     >
                         <Share2 size={14} className="shrink-0" /> Publikasikan
@@ -746,10 +863,10 @@ export default function ResultCard({
 
                         <h3 className="text-lg font-bold text-white mb-4">Publikasi / Jadwalkan</h3>
 
-                        {!uploadPostKey && (
+                        {(!uploadPostKey || !uploadUserId) && (
                             <div className="mb-4 p-3 bg-yellow-500/10 border border-yellow-500/20 text-yellow-200 text-xs rounded-lg flex items-start gap-2">
                                 <AlertCircle size={14} className="mt-0.5 shrink-0" />
-                                <div>Atur API Key di Pengaturan terlebih dahulu.</div>
+                                <div>Atur API Key Upload-Post dan User ID di Pengaturan terlebih dahulu.</div>
                             </div>
                         )}
 
@@ -834,7 +951,7 @@ export default function ResultCard({
 
                         <button
                             onClick={handlePost}
-                            disabled={posting || !uploadPostKey}
+                            disabled={posting || !uploadPostKey || !uploadUserId}
                             className="w-full py-3 bg-primary hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl text-white font-bold transition-all flex items-center justify-center gap-2"
                         >
                             {posting ? <><Loader2 size={16} className="animate-spin" /> {isScheduling ? 'Menjadwalkan...' : 'Mempublikasikan...'}</> : <><Share2 size={16} /> {isScheduling ? 'Jadwalkan Postingan' : 'Publikasikan Sekarang'}</>}

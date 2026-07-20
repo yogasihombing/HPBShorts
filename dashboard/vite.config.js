@@ -17,8 +17,8 @@ export default defineConfig(({ mode }) => {
     plugins: [react()],
     server: {
       allowedHosts: [
-        'openshorts.app',
-        'www.openshorts.app'
+        'hitspemudabatak.com',
+        'www.hitspemudabatak.com'
       ],
       proxy: {
         '/api': {

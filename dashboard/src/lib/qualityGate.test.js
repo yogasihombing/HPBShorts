@@ -14,3 +14,8 @@ test('quality gate statuses map correctly', () => {
   );
   assert.equal(qaBadgeLabel('blocked'), 'QA Blocked');
 });
+
+test('latest publish qa result maps correctly', () => {
+  assert.equal(getQaStatus({ qa_last: { pass: true } }), 'passed');
+  assert.equal(getQaStatus({ qa_last: { pass: false } }), 'blocked');
+});

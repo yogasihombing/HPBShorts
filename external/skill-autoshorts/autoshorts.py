@@ -144,6 +144,63 @@ def ffprobe_dimensions(video: Path) -> tuple[int, int]:
     return int(w), int(h)
 
 
+def _positive_int_env(name: str, default: int) -> int:
+    try:
+        value = int(str(os.getenv(name, default)).strip())
+    except Exception:
+        return default
+    return value if value > 0 else default
+
+
+def _target_export_size() -> tuple[int, int]:
+    return (
+        _positive_int_env("AUTOSHORTS_EXPORT_WIDTH", 1080),
+        _positive_int_env("AUTOSHORTS_EXPORT_HEIGHT", 1920),
+    )
+
+
+def _video_encode_args() -> list[str]:
+    preset = os.getenv("AUTOSHORTS_EXPORT_PRESET", "medium").strip() or "medium"
+    crf = os.getenv("AUTOSHORTS_EXPORT_CRF", "18").strip() or "18"
+    return [
+        "-c:v", "libx264",
+        "-preset", preset,
+        "-crf", crf,
+        "-pix_fmt", "yuv420p",
+    ]
+
+
+def _scale_filter_for(video: Path) -> str | None:
+    target_width, target_height = _target_export_size()
+    src_w, src_h = ffprobe_dimensions(video)
+
+    if src_w and src_h and src_w < src_h and src_w < target_width and src_h < target_height:
+        # Avoid inventing pixels from a low-resolution source; encode cleaner instead.
+        return None
+    if src_w != target_width or src_h != target_height:
+        return (
+            f"scale={target_width}:{target_height}:flags=lanczos:"
+            "force_original_aspect_ratio=decrease,"
+            f"pad={target_width}:{target_height}:(ow-iw)/2:(oh-ih)/2:black"
+        )
+    return None
+
+
+def _export_quality_args(video: Path) -> list[str]:
+    args = _video_encode_args()
+    scale_filter = _scale_filter_for(video)
+    if scale_filter:
+        args.extend(["-vf", scale_filter])
+    return args
+
+
+def _audio_quality_args(*, copy: bool = False) -> list[str]:
+    if copy:
+        return ["-c:a", "copy"]
+    audio_bitrate = os.getenv("AUTOSHORTS_AUDIO_BITRATE", "192k").strip() or "192k"
+    return ["-c:a", "aac", "-b:a", audio_bitrate]
+
+
 # ---------- pick ----------
 
 def cmd_pick(_: argparse.Namespace) -> None:
@@ -387,8 +444,8 @@ def cmd_extract(args: argparse.Namespace) -> None:
         "-ss", f"{start:.3f}",
         "-to", f"{end:.3f}",
         "-i", str(video),
-        "-c:v", "libx264", "-preset", "fast", "-crf", "20",
-        "-c:a", "aac", "-b:a", "160k",
+        *_export_quality_args(video),
+        *_audio_quality_args(),
         "-movflags", "+faststart",
         str(out),
     ])
@@ -490,19 +547,25 @@ def cmd_hook(args: argparse.Namespace) -> None:
     png_path = out.with_suffix(".hook.png")
     render_hook_png(args.text, png_path, video_w, font)
 
-    overlay = (
-        f"[0:v][1:v]overlay=0:H*0.08:enable='lte(t,{duration})'"
-    )
+    overlay = f"[0:v][1:v]overlay=0:H*0.08:enable='lte(t,{duration})'"
+    scale_filter = _scale_filter_for(video)
+    if scale_filter:
+        overlay = f"{overlay},{scale_filter}[v]"
 
-    run_ffmpeg([
+    command = [
         "-i", str(video),
         "-i", str(png_path),
         "-filter_complex", overlay,
-        "-c:v", "libx264", "-preset", "fast", "-crf", "20",
-        "-c:a", "copy",
+    ]
+    if scale_filter:
+        command.extend(["-map", "[v]", "-map", "0:a?"])
+    command.extend([
+        *_video_encode_args(),
+        *_audio_quality_args(copy=True),
         "-movflags", "+faststart",
         str(out),
     ])
+    run_ffmpeg(command)
     png_path.unlink(missing_ok=True)
     print(str(out))
 

@@ -58,7 +58,7 @@ class _MockAsyncClient:
 class ProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
     async def test_fallback_health_ok_when_demo_exists(self):
         with tempfile.TemporaryDirectory() as td:
-            demo = os.path.join(td, "demo-openshorts.mp4")
+            demo = os.path.join(td, "demo-hpbshorts.mp4")
             with open(demo, "wb") as f:
                 f.write(b"123")
             provider = FallbackAiVideoProvider(demo_path=demo)
@@ -67,7 +67,7 @@ class ProviderFallbackTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_fallback_submit_status_download_completed(self):
         with tempfile.TemporaryDirectory() as td:
-            demo = os.path.join(td, "demo-openshorts.mp4")
+            demo = os.path.join(td, "demo-hpbshorts.mp4")
             with open(demo, "wb") as f:
                 f.write(b"123")
             provider = FallbackAiVideoProvider(demo_path=demo)

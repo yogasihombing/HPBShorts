@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 
 import {
   getClipTotalScore,
+  getLowestScoreComponent,
+  getScoreRecommendation,
   getTopScoreComponents,
   getQualityBadge,
   getSelectionReason,
@@ -43,4 +45,31 @@ test('getQualityBadge handles missing score', () => {
 
 test('getSelectionReason fallback', () => {
   assert.equal(getSelectionReason({}), 'Belum ada alasan pemilihan untuk clip ini.');
+});
+
+test('getLowestScoreComponent returns the weakest component', () => {
+  const lowest = getLowestScoreComponent({
+    hook_strength: 78,
+    emotion_shift: 66,
+    clarity: 40,
+    cta_presence: 72,
+    novelty: 60,
+  });
+  assert.equal(lowest?.key, 'clarity');
+});
+
+test('getScoreRecommendation handles missing metadata', () => {
+  const out = getScoreRecommendation(null);
+  assert.ok(out.includes('Belum ada data skor'));
+});
+
+test('getScoreRecommendation gives actionable advice', () => {
+  const out = getScoreRecommendation({
+    hook_strength: 65,
+    emotion_shift: 70,
+    clarity: 34,
+    cta_presence: 55,
+    novelty: 62,
+  });
+  assert.ok(out.includes('Clarity rendah'));
 });

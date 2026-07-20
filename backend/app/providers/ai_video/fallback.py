@@ -12,7 +12,7 @@ class FallbackAiVideoProvider:
     """Deterministic local fallback provider for AI Video."""
 
     def __init__(self, demo_path: str | None = None):
-        self.demo_path = demo_path or os.path.join(os.getcwd(), "demo-openshorts.mp4")
+        self.demo_path = demo_path or os.path.join(os.getcwd(), "demo-hpbshorts.mp4")
         self._operations: Dict[str, Dict[str, Any]] = {}
 
     async def submit(self, request: AiVideoProviderRequest) -> AiVideoProviderOperation:

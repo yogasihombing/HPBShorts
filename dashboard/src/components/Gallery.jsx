@@ -2,10 +2,12 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { LayoutGrid, AlertCircle, Loader2 } from 'lucide-react';
 import { getApiUrl } from '../config';
 import GalleryCard from './GalleryCard';
+import UGCGallery from './UGCGallery';
 
 const CLIPS_PER_PAGE = 20;
 
 export default function Gallery({ uploadPostKey = '', uploadUserId = '' }) {
+    const [activeSubTab, setActiveSubTab] = useState('clips');
     const [clips, setClips] = useState([]);
     const [loading, setLoading] = useState(true);
     const [loadingMore, setLoadingMore] = useState(false);
@@ -176,12 +178,50 @@ export default function Gallery({ uploadPostKey = '', uploadUserId = '' }) {
         }
     };
 
+    if (activeSubTab === 'ugc') {
+        return (
+            <div className="h-full overflow-y-auto p-6 md:p-8 animate-[fadeIn_0.3s_ease-out]">
+                <div className="flex items-center gap-2 mb-8">
+                    <button
+                        onClick={() => setActiveSubTab('clips')}
+                        className="px-4 py-1.5 rounded-lg text-sm font-medium text-zinc-400 hover:text-white hover:bg-white/5 transition-colors"
+                    >
+                        Klip
+                    </button>
+                    <button
+                        onClick={() => setActiveSubTab('ugc')}
+                        className="px-4 py-1.5 rounded-lg text-sm font-medium bg-violet-500/10 text-violet-400 border border-violet-500/20 transition-colors"
+                    >
+                        UGC
+                    </button>
+                </div>
+                <UGCGallery />
+            </div>
+        );
+    }
+
     return (
         <div className="h-full overflow-y-auto p-6 md:p-8 animate-[fadeIn_0.3s_ease-out]">
             <div className="flex items-center justify-between mb-8">
-                <h1 className="text-2xl font-bold flex items-center gap-3">
-                    <LayoutGrid className="text-primary" /> Galeri Klip
-                </h1>
+                <div className="flex items-center gap-4">
+                    <h1 className="text-2xl font-bold flex items-center gap-3">
+                        <LayoutGrid className="text-primary" /> Galeri Klip
+                    </h1>
+                    <div className="flex items-center gap-1 bg-white/5 rounded-lg p-1 border border-white/10">
+                        <button
+                            onClick={() => setActiveSubTab('clips')}
+                            className="px-3 py-1 rounded-md text-sm font-medium bg-primary/10 text-primary transition-colors"
+                        >
+                            Klip
+                        </button>
+                        <button
+                            onClick={() => setActiveSubTab('ugc')}
+                            className="px-3 py-1 rounded-md text-sm font-medium text-zinc-400 hover:text-white hover:bg-white/5 transition-colors"
+                        >
+                            UGC
+                        </button>
+                    </div>
+                </div>
                 <span className="text-xs bg-white/10 text-white px-3 py-1 rounded-full border border-white/5">
                     {clips.length} {clips.length === 1 ? 'Klip' : 'Klip'}{hasMore ? '+' : ''}
                 </span>

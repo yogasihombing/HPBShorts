@@ -29,10 +29,10 @@ const StepCard = ({ number, title, description }) => (
   </div>
 );
 
-const PerbandinganRow = ({ feature, openshorts, opusclip, kapwing }) => (
+const PerbandinganRow = ({ feature, hpbshorts, opusclip, kapwing }) => (
   <tr className="border-b border-white/5">
     <td className="py-3 px-4 text-sm text-zinc-300">{feature}</td>
-    <td className="py-3 px-4 text-center">{openshorts}</td>
+    <td className="py-3 px-4 text-center">{hpbshorts}</td>
     <td className="py-3 px-4 text-center">{opusclip}</td>
     <td className="py-3 px-4 text-center">{kapwing}</td>
   </tr>
@@ -484,21 +484,21 @@ export default function Landing({ onLaunchApp }) {
                 </tr>
               </thead>
               <tbody>
-                <PerbandinganRow feature="Harga" openshorts={<span className="text-green-400 font-semibold">$0 Gratis</span>} opusclip={xIcon} kapwing={xIcon} />
-                <PerbandinganRow feature="Deteksi Momen Viral dengan AI" openshorts={checkIcon} opusclip={checkIcon} kapwing={checkIcon} />
-                <PerbandinganRow feature="Crop Vertikal Cerdas" openshorts={checkIcon} opusclip={checkIcon} kapwing={checkIcon} />
-                <PerbandinganRow feature="Subtitle Otomatis" openshorts={checkIcon} opusclip={checkIcon} kapwing={checkIcon} />
-                <PerbandinganRow feature="Dubbing Suara AI (30+ bahasa)" openshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">Terbatas</span>} kapwing={<span className="text-zinc-500 text-sm">Tidak</span>} />
-                <PerbandinganRow feature="AI Video Effects" openshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">No</span>} kapwing={checkIcon} />
-                <PerbandinganRow feature="Overlay Teks Hook" openshorts={checkIcon} opusclip={checkIcon} kapwing={checkIcon} />
-                <PerbandinganRow feature="Self-Hosted / Privasi" openshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">Hanya cloud</span>} kapwing={<span className="text-zinc-500 text-sm">Hanya cloud</span>} />
-                <PerbandinganRow feature="Tanpa Watermark" openshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">Hanya paket gratis</span>} kapwing={<span className="text-zinc-500 text-sm">Berbayar</span>} />
-                <PerbandinganRow feature="Open Source" openshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">Tidak</span>} kapwing={<span className="text-zinc-500 text-sm">Tidak</span>} />
-                <PerbandinganRow feature="Generator Thumbnail YouTube AI" openshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">Tidak</span>} kapwing={<span className="text-zinc-500 text-sm">Berbayar</span>} />
-                <PerbandinganRow feature="Generator Judul & Deskripsi AI" openshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">Terbatas</span>} kapwing={<span className="text-zinc-500 text-sm">Berbayar</span>} />
-                <PerbandinganRow feature="Generator Video AI UGC" openshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">No</span>} kapwing={<span className="text-zinc-500 text-sm">No</span>} />
-                <PerbandinganRow feature="AI Actors with Lip-Sync" openshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">No</span>} kapwing={<span className="text-zinc-500 text-sm">No</span>} />
-                <PerbandinganRow feature="Batas Pemakaian" openshorts={<span className="text-green-400 text-sm">Tidak terbatas</span>} opusclip={<span className="text-zinc-500 text-sm">Per paket</span>} kapwing={<span className="text-zinc-500 text-sm">Per paket</span>} />
+                <PerbandinganRow feature="Harga" hpbshorts={<span className="text-green-400 font-semibold">$0 Gratis</span>} opusclip={xIcon} kapwing={xIcon} />
+                <PerbandinganRow feature="Deteksi Momen Viral dengan AI" hpbshorts={checkIcon} opusclip={checkIcon} kapwing={checkIcon} />
+                <PerbandinganRow feature="Crop Vertikal Cerdas" hpbshorts={checkIcon} opusclip={checkIcon} kapwing={checkIcon} />
+                <PerbandinganRow feature="Subtitle Otomatis" hpbshorts={checkIcon} opusclip={checkIcon} kapwing={checkIcon} />
+                <PerbandinganRow feature="Dubbing Suara AI (30+ bahasa)" hpbshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">Terbatas</span>} kapwing={<span className="text-zinc-500 text-sm">Tidak</span>} />
+                <PerbandinganRow feature="AI Video Effects" hpbshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">No</span>} kapwing={checkIcon} />
+                <PerbandinganRow feature="Overlay Teks Hook" hpbshorts={checkIcon} opusclip={checkIcon} kapwing={checkIcon} />
+                <PerbandinganRow feature="Self-Hosted / Privasi" hpbshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">Hanya cloud</span>} kapwing={<span className="text-zinc-500 text-sm">Hanya cloud</span>} />
+                <PerbandinganRow feature="Tanpa Watermark" hpbshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">Hanya paket gratis</span>} kapwing={<span className="text-zinc-500 text-sm">Berbayar</span>} />
+                <PerbandinganRow feature="Open Source" hpbshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">Tidak</span>} kapwing={<span className="text-zinc-500 text-sm">Tidak</span>} />
+                <PerbandinganRow feature="Generator Thumbnail YouTube AI" hpbshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">Tidak</span>} kapwing={<span className="text-zinc-500 text-sm">Berbayar</span>} />
+                <PerbandinganRow feature="Generator Judul & Deskripsi AI" hpbshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">Terbatas</span>} kapwing={<span className="text-zinc-500 text-sm">Berbayar</span>} />
+                <PerbandinganRow feature="Generator Video AI UGC" hpbshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">No</span>} kapwing={<span className="text-zinc-500 text-sm">No</span>} />
+                <PerbandinganRow feature="AI Actors with Lip-Sync" hpbshorts={checkIcon} opusclip={<span className="text-zinc-500 text-sm">No</span>} kapwing={<span className="text-zinc-500 text-sm">No</span>} />
+                <PerbandinganRow feature="Batas Pemakaian" hpbshorts={<span className="text-green-400 text-sm">Tidak terbatas</span>} opusclip={<span className="text-zinc-500 text-sm">Per paket</span>} kapwing={<span className="text-zinc-500 text-sm">Per paket</span>} />
               </tbody>
             </table>
           </div>

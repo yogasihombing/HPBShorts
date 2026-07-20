@@ -59,5 +59,13 @@ churchil_queen_vertical_short.gif
 *.swp
 *.swo
 
+# Dev/docs artifacts
+external/
+tests/
+*.md
+STEP*.txt
+notes-shortcut.txt
+verify_.py
+
 
 

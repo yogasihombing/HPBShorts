@@ -26,6 +26,28 @@ services:
       db:
         condition: service_healthy
 
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["python", "worker_runner.py"]
+    env_file:
+      - .env
+    environment:
+      - APP_ENV=${APP_ENV:-staging}
+      - DATABASE_URL=${DATABASE_URL:-sqlite:///output/ai_video.db}
+      - WORKER_MODE=legacy
+      - LEGACY_WORKER_ENABLED=true
+    volumes:
+      - ai_video_output:/app/output
+      - uploads_data:/app/uploads
+    restart: unless-stopped
+    networks:
+      - app_net
+    depends_on:
+      db:
+        condition: service_healthy
+
   frontend:
     build:
       context: ./dashboard
@@ -45,6 +67,8 @@ services:
 
   nginx:
     image: nginx:1.27-alpine
+    ports:
+      - "${APP_HTTP_PORT:-8080}:80"
     volumes:
       - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
@@ -63,13 +87,13 @@ services:
   db:
     image: postgres:16-alpine
     environment:
-      - POSTGRES_USER=${POSTGRES_USER:-openshorts}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-openshorts}
-      - POSTGRES_DB=${POSTGRES_DB:-openshorts}
+      - POSTGRES_USER=${POSTGRES_USER:-hpbshorts}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-hpbshorts}
+      - POSTGRES_DB=${POSTGRES_DB:-hpbshorts}
     volumes:
       - db_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-openshorts} -d ${POSTGRES_DB:-openshorts}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hpbshorts} -d ${POSTGRES_DB:-hpbshorts}"]
       interval: 10s
       timeout: 5s
       retries: 10

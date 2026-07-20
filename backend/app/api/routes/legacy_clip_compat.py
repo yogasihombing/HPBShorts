@@ -47,12 +47,26 @@ async def process_endpoint_compat(
     )
 
 
+@router.post("/api/process/{job_id}/rerank")
+async def rerank_candidates_compat(job_id: str, body: Dict[str, Any] = Body(default_factory=dict)):
+    from ...legacy_app import rerank_candidates as legacy_rerank_candidates
+
+    return await legacy_rerank_candidates(job_id=job_id, body=body or {})
+
+
 @router.get("/api/status/{job_id}")
 async def status_endpoint_compat(job_id: str):
     # Lazy import to keep compatibility path isolated from modular startup.
     from ...legacy_app import get_status as legacy_get_status
 
     return await legacy_get_status(job_id)
+
+
+@router.get("/api/source-video/download/{job_id}")
+async def source_video_download_compat(job_id: str):
+    from ...legacy_app import source_video_download as legacy_source_video_download
+
+    return await legacy_source_video_download(job_id=job_id)
 
 
 @router.get("/api/drafts")
@@ -154,6 +168,13 @@ async def hook_compat(body: Dict[str, Any] = Body(...)):
     from ...legacy_app import HookRequest, add_hook as legacy_add_hook
 
     return await legacy_add_hook(req=_parse_legacy_model(HookRequest, body))
+
+
+@router.post("/api/clip/hook/select")
+async def select_hook_compat(body: Dict[str, Any] = Body(...)):
+    from ...legacy_app import SelectHookRequest, select_hook_variant as legacy_select_hook_variant
+
+    return await legacy_select_hook_variant(req=_parse_legacy_model(SelectHookRequest, body))
 
 
 @router.get("/api/translate/languages")

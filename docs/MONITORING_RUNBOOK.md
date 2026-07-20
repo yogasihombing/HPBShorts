@@ -406,7 +406,6 @@ Jika ada issue kritis:
 - Metrics endpoint: http://localhost:8000/api/ops/metrics
 - Health endpoint: http://localhost:8000/api/ops/health
 - GitHub: https://github.com/mutonby/openshorts
-- STEP 9 Plan: ../ROADMAP_CLIP_GENERATOR.md (STEP 9 section)
 
 ---
 

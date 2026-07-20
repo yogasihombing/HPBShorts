@@ -8,9 +8,24 @@ import sys
 import shutil
 from scenedetect import open_video, SceneManager
 from scenedetect.detectors import ContentDetector
-from ultralytics import YOLO
-import torch
 import os
+
+_YOLO_ENABLED = os.environ.get("ENABLE_YOLO", "false").lower() in ("1", "true", "yes")
+try:
+    if _YOLO_ENABLED:
+        from ultralytics import YOLO
+        import torch
+    else:
+        YOLO = None
+        torch = None
+except ImportError:
+    YOLO = None
+    torch = None
+
+
+def _torch_cuda_available() -> bool:
+    """Safe check — returns False when torch is not installed or CUDA is unavailable."""
+    return bool(torch is not None and getattr(torch, "cuda", None) and torch.cuda.is_available())
 import numpy as np
 from tqdm import tqdm
 import yt_dlp
@@ -26,9 +41,12 @@ import json
 from typing import Any, Dict, List, Optional, cast
 
 from backend.app.services.clip_count_policy import (
+    ABSOLUTE_CLIP_MAX_PER_JOB,
     ClipCountConfig,
     resolve_clip_count_config,
+    resolve_clip_score_threshold_config,
     select_dynamic_clips,
+    split_clips_by_score_threshold,
 )
 from backend.app.services.provider_fallback_policy import (
     ProviderFallbackExhaustedError,
@@ -36,8 +54,9 @@ from backend.app.services.provider_fallback_policy import (
     resolve_provider_fallback_config,
     run_provider_with_fallback,
 )
-from backend.app.services.viral_score_policy import normalize_clip_scoring
+from backend.app.services.viral_score_policy import ensure_hook_variants, normalize_clip_scoring
 
+import threading
 import warnings
 warnings.filterwarnings("ignore", category=UserWarning, module='google.protobuf')
 
@@ -46,14 +65,14 @@ load_dotenv()
 
 # --- Constants ---
 ASPECT_RATIO = 9 / 16
-# NOTE: Absolute hard ceiling to avoid excessive output.
-MAX_SHORTS_PER_GENERATION = 6
+# Absolute hard ceiling to avoid excessive output; single source of truth shared with clip_count_policy.
+MAX_SHORTS_PER_GENERATION = ABSOLUTE_CLIP_MAX_PER_JOB
 DEFAULT_AI_PROVIDER = "gemini"
 DEFAULT_VERTICAL_HEIGHT = 1920
 DEFAULT_VERTICAL_WIDTH = 1080
 FOUR_K_VERTICAL_HEIGHT = 3840
 FOUR_K_VERTICAL_WIDTH = 2160
-DEFAULT_SHORTS_PROFILE = "hd_fast"
+DEFAULT_SHORTS_PROFILE = "hd_quality"
 TRANSCRIPT_CACHE_FILE = "_transcript_cache.json"
 WHISPER_SPEED_PROFILES = {
     "fast": {
@@ -101,6 +120,14 @@ SHORTS_PROFILE_PRESETS = {
         "cut_preset": "veryfast",
         "cut_crf": "19",
         "audio_bitrate": "160k",
+    },
+    "hd_quality": {
+        "output_quality": "hd",
+        "ffmpeg_preset": "medium",
+        "ffmpeg_crf": "18",
+        "cut_preset": "medium",
+        "cut_crf": "18",
+        "audio_bitrate": "192k",
     },
     "4k_max": {
         "output_quality": "4k",
@@ -283,6 +310,21 @@ VIRAL PRIORITY:
 - Emotional trigger (curiosity, urgency, identity, fear of missing out).
 - Strong comment/share potential.
 - Standalone context that still makes sense without full-video context.
+- Pacing: short punchy sentences, rhythm that keeps viewers watching.
+- Surprise/twist: unexpected reveal, counterintuitive fact, or dramatic turn.
+- Context independence: viewer understands everything without having watched earlier.
+
+SCORING GUIDE — score each dimension 0-100 with real signal, not generic 70s:
+- hook_strength: How instantly attention-grabbing are the first 2 seconds? (silence/flat open = low)
+- emotion_shift: Does the emotional state change during the clip? (flat monotone = low)
+- clarity: Is the message 100% clear to someone who never saw the full video?
+- cta_presence: Does it naturally invite comment / share / follow? (vague ending = low)
+- novelty: Is this unexpected, surprising, or fresh compared to typical content?
+- pacing_score: Are sentences short, punchy, and fast-moving? (long rambling = low)
+- surprise_factor: Is there a twist, reveal, or unexpected turn? (predictable = low)
+- context_independence: Fully understood without prior video context? (needs setup = low)
+- total_score: Weighted overall virality 0-100. Weight: hook_strength 20%, emotion_shift 15%,
+  clarity 15%, novelty 15%, pacing_score 15%, surprise_factor 10%, context_independence 10%.
 
 OUTPUT — RETURN ONLY VALID JSON (no markdown, no comments). Order clips best-to-worst by viral potential.
 Descriptions should be short, punchy, and include a concise CTA relevant to the clip:
@@ -295,27 +337,41 @@ Descriptions should be short, punchy, and include a concise CTA relevant to the 
       "video_description_for_instagram": "<description for Instagram oriented to get views>",
       "video_title_for_youtube_short": "<title for YouTube Short oriented to get views 100 chars max>",
       "viral_hook_text": "<SHORT punchy text overlay (max 10 words). MUST BE IN THE SAME LANGUAGE AS THE VIDEO TRANSCRIPT. Examples: 'POV: You realized...', 'Did you know?', 'Stop doing this!'>",
-      "score_breakdown": {
+      "score_breakdown": {{
         "hook_strength": "<0-100>",
         "emotion_shift": "<0-100>",
         "clarity": "<0-100>",
         "cta_presence": "<0-100>",
         "novelty": "<0-100>",
+        "pacing_score": "<0-100>",
+        "surprise_factor": "<0-100>",
+        "context_independence": "<0-100>",
         "total_score": "<0-100>"
-      },
+      }},
+      "emotional_arc": "<2-sentence mini-story arc: setup → tension/shift → payoff in this clip>",
       "selection_reason": "<one short sentence why this clip was selected>"
     }}
   ]
 }}
 """
 
-# Load the YOLO model once (Keep for backup or scene analysis if needed)
-model = YOLO('yolov8n.pt')
+# Load the YOLO model once (only when ENABLE_YOLO=true)
+model = YOLO('yolov8n.pt') if YOLO is not None else None
 
 # --- MediaPipe Setup ---
-# Use standard Face Detection (BlazeFace) for speed
+# Use thread-local storage so each worker thread gets its own FaceDetection instance.
+# MediaPipe's Python bindings are not thread-safe; sharing a single instance across
+# concurrent jobs causes race conditions and crashes.
 mp_face_detection = getattr(mp.solutions, "face_detection")
-face_detection = mp_face_detection.FaceDetection(model_selection=1, min_detection_confidence=0.5)
+_face_detection_local = threading.local()
+
+
+def _get_face_detection():
+    if not getattr(_face_detection_local, "instance", None):
+        _face_detection_local.instance = mp_face_detection.FaceDetection(
+            model_selection=1, min_detection_confidence=0.5
+        )
+    return _face_detection_local.instance
 
 class SmoothedCameraman:
     """
@@ -559,7 +615,7 @@ def detect_face_candidates(frame, max_dim: int = 960):
     det_frame, inv_scale = _prepare_detection_frame(frame, max_dim=max_dim)
     height, width, _ = det_frame.shape
     rgb_frame = cv2.cvtColor(det_frame, cv2.COLOR_BGR2RGB)
-    results = face_detection.process(rgb_frame)
+    results = _get_face_detection().process(rgb_frame)
     
     candidates = []
     
@@ -589,6 +645,8 @@ def detect_person_yolo(frame, max_dim: int = 960):
     Fallback: Detect largest person using YOLO when face detection fails.
     Returns [x, y, w, h] of the person's 'upper body' approximation.
     """
+    if model is None:
+        return None
     frame_h, frame_w = frame.shape[:2]
     det_frame, inv_scale = _prepare_detection_frame(frame, max_dim=max_dim)
 
@@ -693,13 +751,22 @@ def _select_dynamic_shorts(
     min_required: int = 0,
 ) -> List[Dict[str, Any]]:
     cfg = _resolve_clip_count_config()
+    threshold_cfg = resolve_clip_score_threshold_config(os.environ)
     selected, target = select_dynamic_clips(
         clips=clips,
         config=cfg,
         video_duration_sec=float(video_duration or 0.0),
     )
+    surfaced, fallback = split_clips_by_score_threshold(selected, threshold_cfg)
+    selected = surfaced or selected
+
     if min_required > 0 and len(selected) < min_required and len(clips) >= min_required:
         selected = clips[:min_required]
+    if len(selected) > MAX_SHORTS_PER_GENERATION:
+        selected = selected[:MAX_SHORTS_PER_GENERATION]
+
+    if fallback and selected:
+        selected[0]["fallback_clips"] = fallback
     print(
         f"✂️ Dynamic clip policy: mode={cfg.mode}, min={cfg.min_per_job}, max={cfg.max_per_job}, "
         f"candidates={len(clips)}, target={target}, selected={len(selected)}"
@@ -751,9 +818,13 @@ def _resolve_whisper_config(source_duration_sec: float = 0.0) -> Dict:
         )
         requested_device = "auto"
 
-    resolved_device = "cuda" if (requested_device == "auto" and torch.cuda.is_available()) else requested_device
-    if resolved_device == "auto":
+    if requested_device == "auto":
+        resolved_device = "cuda" if _torch_cuda_available() else "cpu"
+    elif requested_device == "cuda" and not _torch_cuda_available():
+        print("⚠️ WHISPER_DEVICE=cuda requested but CUDA/torch not available. Falling back to cpu.")
         resolved_device = "cpu"
+    else:
+        resolved_device = requested_device
 
     explicit_compute_type = os.environ.get("WHISPER_COMPUTE_TYPE", "").strip()
     if explicit_compute_type:
@@ -1017,18 +1088,26 @@ def download_youtube_video(url, output_dir="."):
     step_start_time = time.time()
     os.makedirs(output_dir, exist_ok=True)
 
-    cookies_path = '/app/cookies.txt'
     cookies_env = os.environ.get("YOUTUBE_COOKIES")
+    cookies_path = None
     if cookies_env:
         print("🍪 Found YOUTUBE_COOKIES env var, creating cookie file...")
-        try:
-            with open(cookies_path, 'w') as f:
-                f.write(cookies_env)
-        except Exception as e:
-            print(f"⚠️ Failed to write cookies file: {e}")
-            cookies_path = None
+        # Prefer /app/cookies.txt (Docker) but fall back to output_dir for non-Docker runs.
+        _candidates = ['/app/cookies.txt', os.path.join(output_dir, 'cookies.txt')]
+        _written = False
+        for _candidate in _candidates:
+            try:
+                os.makedirs(os.path.dirname(_candidate) or '.', exist_ok=True)
+                with open(_candidate, 'w') as f:
+                    f.write(cookies_env)
+                cookies_path = _candidate
+                _written = True
+                break
+            except Exception:
+                continue
+        if not _written:
+            print("⚠️ Failed to write cookies file to any candidate path. Proceeding without cookies.")
     else:
-        cookies_path = None
         print("⚠️ YOUTUBE_COOKIES env var not found.")
 
     _COMMON_YDL_OPTS = {
@@ -1463,10 +1542,20 @@ def process_video_to_vertical(input_video, final_output_video, source_duration_s
     
     return True
 
+_whisper_model_cache: dict = {}
+
+def _get_whisper_model(model_size: str, device: str, compute_type: str, cpu_threads: int, num_workers: int):
+    cache_key = f"{model_size}_{device}_{compute_type}_{cpu_threads}_{num_workers}"
+    if cache_key not in _whisper_model_cache:
+        from faster_whisper import WhisperModel
+        _whisper_model_cache[cache_key] = WhisperModel(
+            model_size, device=device, compute_type=compute_type,
+            cpu_threads=cpu_threads, num_workers=num_workers
+        )
+    return _whisper_model_cache[cache_key]
+
 def transcribe_video(video_path, source_duration_sec: float = 0.0):
     print("🎙️  Transcribing video with Faster-Whisper (Adaptive)...")
-    from faster_whisper import WhisperModel
-
     whisper_cfg = _resolve_whisper_config(source_duration_sec=source_duration_sec)
 
     print(
@@ -1483,24 +1572,18 @@ def transcribe_video(video_path, source_duration_sec: float = 0.0):
     compute_type = whisper_cfg["compute_type"]
 
     try:
-        model = WhisperModel(
-            whisper_cfg["model_size"],
-            device=device,
-            compute_type=compute_type,
-            cpu_threads=whisper_cfg["cpu_threads"],
-            num_workers=whisper_cfg["num_workers"],
+        model = _get_whisper_model(
+            whisper_cfg["model_size"], device, compute_type,
+            whisper_cfg["cpu_threads"], whisper_cfg["num_workers"],
         )
     except Exception as e:
         if device != "cpu":
             print(f"⚠️ Whisper init failed on device={device} ({e}). Falling back to CPU int8.")
             device = "cpu"
             compute_type = "int8"
-            model = WhisperModel(
-                whisper_cfg["model_size"],
-                device=device,
-                compute_type=compute_type,
-                cpu_threads=whisper_cfg["cpu_threads"],
-                num_workers=whisper_cfg["num_workers"],
+            model = _get_whisper_model(
+                whisper_cfg["model_size"], device, compute_type,
+                whisper_cfg["cpu_threads"], whisper_cfg["num_workers"],
             )
         else:
             raise
@@ -1642,6 +1725,443 @@ def _clip_overlap_ratio(a: Dict, b: Dict) -> float:
     return inter / shorter
 
 
+def get_source_display_info(video_path: str) -> Dict[str, Any]:
+    """
+    Use ffprobe to read raw stream dimensions + rotation metadata and compute
+    the actual display orientation. Returns a dict with:
+      raw_width, raw_height, rotation, display_width, display_height, is_display_portrait
+    Falls back to OpenCV raw dimensions (rotation=0) on any ffprobe error.
+    """
+    try:
+        cmd = [
+            "ffprobe", "-v", "error",
+            "-select_streams", "v:0",
+            "-show_entries",
+            "stream=width,height:stream_tags=rotate:stream_side_data=rotation",
+            "-of", "json",
+            video_path,
+        ]
+        out = subprocess.check_output(cmd, stderr=subprocess.DEVNULL).decode()
+        data = json.loads(out)
+        stream = (data.get("streams") or [{}])[0]
+
+        raw_width = int(stream.get("width") or 0)
+        raw_height = int(stream.get("height") or 0)
+
+        rotation = 0
+        tags = stream.get("tags") or {}
+        if "rotate" in tags:
+            try:
+                rotation = int(float(tags["rotate"]))
+            except (ValueError, TypeError):
+                pass
+        for sd in (stream.get("side_data_list") or []):
+            if "rotation" in sd:
+                try:
+                    rotation = int(float(sd["rotation"]))
+                    break
+                except (ValueError, TypeError):
+                    pass
+
+        if abs(rotation) % 180 == 90:
+            display_width, display_height = raw_height, raw_width
+        else:
+            display_width, display_height = raw_width, raw_height
+
+        is_display_portrait = (
+            display_width > 0 and display_height > 0
+            and display_width / display_height <= 0.7
+        )
+        return {
+            "raw_width": raw_width,
+            "raw_height": raw_height,
+            "rotation": rotation,
+            "display_width": display_width,
+            "display_height": display_height,
+            "is_display_portrait": is_display_portrait,
+        }
+    except Exception as exc:
+        print(f"⚠️ get_source_display_info fallback (ffprobe error): {exc}")
+        try:
+            cap = cv2.VideoCapture(video_path)
+            w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+            h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+            cap.release()
+            return {
+                "raw_width": w, "raw_height": h, "rotation": 0,
+                "display_width": w, "display_height": h,
+                "is_display_portrait": (w > 0 and h > 0 and w / h <= 0.7),
+            }
+        except Exception:
+            return {
+                "raw_width": 0, "raw_height": 0, "rotation": 0,
+                "display_width": 0, "display_height": 0,
+                "is_display_portrait": False,
+            }
+
+
+def export_portrait_clip_preserve_orientation(
+    input_video: str,
+    output_video: str,
+    start: float,
+    end: float,
+    render_profile: Dict[str, Any],
+) -> bool:
+    """
+    Export a clip from a portrait source (already 9:16 with rotation metadata).
+    ffmpeg autorotate is enabled by default, so it corrects the raw pixel layout
+    transparently. We scale/pad to 1080x1920 and strip any leftover rotation tag
+    so downstream tools see a clean vertical file.
+    """
+    threads_args = _ffmpeg_threads_args()
+    vf = (
+        "scale=1080:1920:force_original_aspect_ratio=decrease,"
+        "pad=1080:1920:(ow-iw)/2:(oh-ih)/2,"
+        "setsar=1"
+    )
+    cmd = [
+        "ffmpeg", "-y",
+        "-ss", str(round(start, 3)),
+        "-to", str(round(end, 3)),
+        "-i", input_video,
+        "-vf", vf,
+        "-c:v", "libx264",
+        "-crf", render_profile["ffmpeg_crf"],
+        "-preset", render_profile["ffmpeg_preset"],
+        *threads_args,
+        "-pix_fmt", "yuv420p",
+        "-c:a", "aac",
+        "-b:a", render_profile["audio_bitrate"],
+        "-movflags", "+faststart",
+        "-metadata:s:v:0", "rotate=0",
+        output_video,
+    ]
+    result = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    if result.returncode != 0:
+        print(f"   ❌ Portrait export failed: {result.stderr.decode(errors='ignore')[:400]}")
+        return False
+
+    # Validate output dimensions and confirm no rotation metadata remains.
+    try:
+        probe_cmd = [
+            "ffprobe", "-v", "error",
+            "-select_streams", "v:0",
+            "-show_entries",
+            "stream=width,height:stream_side_data=rotation:stream_tags=rotate",
+            "-of", "json",
+            output_video,
+        ]
+        probe_data = json.loads(
+            subprocess.check_output(probe_cmd, stderr=subprocess.DEVNULL).decode()
+        )
+        out_stream = (probe_data.get("streams") or [{}])[0]
+        out_w = int(out_stream.get("width") or 0)
+        out_h = int(out_stream.get("height") or 0)
+
+        if out_w != DEFAULT_VERTICAL_WIDTH or out_h != DEFAULT_VERTICAL_HEIGHT:
+            print(
+                f"   ⚠️ Portrait export unexpected dims: {out_w}x{out_h} "
+                f"(expected {DEFAULT_VERTICAL_WIDTH}x{DEFAULT_VERTICAL_HEIGHT})"
+            )
+
+        leftover_rot = 0
+        for sd in (out_stream.get("side_data_list") or []):
+            if "rotation" in sd:
+                try:
+                    leftover_rot = int(float(sd["rotation"]))
+                except (ValueError, TypeError):
+                    pass
+        rotate_tag = 0
+        try:
+            rotate_tag = int(float((out_stream.get("tags") or {}).get("rotate", 0)))
+        except (ValueError, TypeError):
+            pass
+
+        if leftover_rot != 0 or rotate_tag != 0:
+            print(
+                f"   ⚠️ Portrait export still has rotation metadata: "
+                f"side_data={leftover_rot}, tag={rotate_tag}"
+            )
+        else:
+            print(f"   ✅ Portrait clip validated: {out_w}x{out_h}, no rotation metadata")
+
+        return out_w > 0 and out_h > 0
+    except Exception as exc:
+        print(f"   ⚠️ Portrait export validation error: {exc}")
+        return os.path.exists(output_video) and os.path.getsize(output_video) > 0
+
+
+def _snap_to_audio_silence(
+    video_path: str,
+    target_sec: float,
+    window_sec: float = 1.5,
+    silence_threshold_db: float = -35.0,
+    min_silence_dur: float = 0.12,
+) -> float:
+    """
+    Find the nearest audio silence point to target_sec within ±window_sec.
+    Uses ffmpeg silencedetect on a tight window around the target timestamp.
+    Returns the original target_sec if no silence is found or on any error.
+    """
+    probe_start = max(0.0, target_sec - window_sec)
+    probe_end = target_sec + window_sec
+    cmd = [
+        "ffmpeg", "-y",
+        "-ss", str(round(probe_start, 3)),
+        "-to", str(round(probe_end, 3)),
+        "-i", video_path,
+        "-af", f"silencedetect=n={silence_threshold_db}dB:d={min_silence_dur}",
+        "-vn", "-f", "null", "-",
+    ]
+    try:
+        result = subprocess.run(
+            cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=15
+        )
+        stderr = result.stderr.decode(errors="ignore")
+        silence_points: List[float] = []
+        for match in re.finditer(r"silence_(start|end):\s*([\d.]+)", stderr):
+            rel_t = float(match.group(2))
+            silence_points.append(probe_start + rel_t)
+        if not silence_points:
+            return target_sec
+        nearest = min(silence_points, key=lambda t: abs(t - target_sec))
+        if abs(nearest - target_sec) <= window_sec:
+            return round(nearest, 3)
+        return target_sec
+    except Exception:
+        return target_sec
+
+
+def _refine_clip_boundaries_with_silence(
+    clips_data: Dict,
+    video_path: str,
+    window_sec: float = 1.5,
+) -> Dict:
+    """
+    After AI picks clip timestamps, snap start/end to nearest audio silence
+    within ±window_sec so clips never begin or end mid-word.
+    Runs silencedetect once per boundary (2 calls per clip, fast on short windows).
+    """
+    shorts = clips_data.get("shorts")
+    if not isinstance(shorts, list) or not shorts:
+        return clips_data
+
+    if os.getenv("SHORTS_SILENCE_SNAP", "true").lower() not in ("1", "true", "yes"):
+        return clips_data
+
+    print("🔇 Silence-snapping clip boundaries...")
+    for clip in shorts:
+        original_start = float(clip.get("start", 0.0))
+        original_end = float(clip.get("end", original_start + 30.0))
+
+        snapped_start = _snap_to_audio_silence(video_path, original_start, window_sec)
+        snapped_end = _snap_to_audio_silence(video_path, original_end, window_sec)
+
+        # Sanity: must preserve minimum clip length
+        if snapped_end - snapped_start >= 12.0:
+            if snapped_start != original_start or snapped_end != original_end:
+                print(
+                    f"   🔇 [{original_start:.2f}→{snapped_start:.2f}s | "
+                    f"{original_end:.2f}→{snapped_end:.2f}s]"
+                )
+            clip["start"] = round(snapped_start, 3)
+            clip["end"] = round(snapped_end, 3)
+
+    clips_data["shorts"] = shorts
+    return clips_data
+
+
+def _compute_audio_energy_score(video_path: str, start: float, end: float) -> int:
+    """
+    Compute audio energy score 0-100 for a clip segment via ffmpeg volumedetect.
+    Maps mean_volume [-50 dB .. -5 dB] → [0 .. 100]. Returns 50 on error.
+    """
+    try:
+        cmd = [
+            "ffmpeg", "-y",
+            "-ss", str(round(start, 3)),
+            "-to", str(round(end, 3)),
+            "-i", video_path,
+            "-af", "volumedetect",
+            "-vn", "-f", "null", "-",
+        ]
+        result = subprocess.run(
+            cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=30
+        )
+        stderr = result.stderr.decode(errors="ignore")
+        mean_match = re.search(r"mean_volume:\s*([-\d.]+)\s*dB", stderr)
+        if mean_match:
+            mean_db = float(mean_match.group(1))
+            # [-50, -5] → [0, 100]; below -50 → 0, above -5 → 100
+            score = int(max(0.0, min(100.0, (mean_db + 50.0) / 45.0 * 100.0)))
+            return score
+    except Exception:
+        pass
+    return 50
+
+
+def _compute_visual_hook_score(
+    video_path: str,
+    start: float,
+    end: float,
+    sample_count: int = 6,
+) -> int:
+    """
+    Score visual hook quality of the first 3 seconds of a clip (0-100).
+    Samples frames and combines face-prominence ratio + Laplacian sharpness.
+    Uses the already-loaded global MediaPipe face_detection instance.
+    """
+    hook_end = min(start + 3.0, end)
+    span = hook_end - start
+    step = span / max(1, sample_count - 1) if sample_count > 1 else 0.0
+
+    cap = cv2.VideoCapture(video_path)
+    if not cap.isOpened():
+        return 50
+    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+
+    scores: List[int] = []
+    for i in range(sample_count):
+        t = start + i * step
+        cap.set(cv2.CAP_PROP_POS_FRAMES, int(t * fps))
+        ret, frame = cap.read()
+        if not ret or frame is None:
+            continue
+        try:
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            det_result = _get_face_detection().process(rgb)
+            face_score = 0
+            if det_result.detections:
+                largest = max(
+                    det_result.detections,
+                    key=lambda d: (
+                        d.location_data.relative_bounding_box.width
+                        * d.location_data.relative_bounding_box.height
+                    ),
+                )
+                bb = largest.location_data.relative_bounding_box
+                face_ratio = bb.width * bb.height  # fraction of frame area
+                face_score = min(100, int(face_ratio / 0.15 * 100))
+        except Exception:
+            face_score = 0
+        # Sharpness via Laplacian variance
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        sharpness = min(100, int(cv2.Laplacian(gray, cv2.CV_64F).var() / 5.0))
+        scores.append(int(face_score * 0.7 + sharpness * 0.3))
+    cap.release()
+    return int(sum(scores) / len(scores)) if scores else 50
+
+
+def _enrich_clips_with_av_scores(clips_data: Dict, video_path: str) -> Dict:
+    """
+    Enrich each clip's score_breakdown with computed audio_energy and
+    visual_hook_score, then recalculate total_score:
+      total = 0.60 * ai_total + 0.20 * audio_energy + 0.20 * visual_hook_score
+    Called after get_viral_clips() and _normalize_clips_result() have run.
+    """
+    shorts = clips_data.get("shorts")
+    if not isinstance(shorts, list) or not shorts:
+        return clips_data
+
+    if os.getenv("SHORTS_AV_SCORING", "true").lower() not in ("1", "true", "yes"):
+        return clips_data
+
+    print("🎵 Computing audio+visual scores for clips...")
+    for clip in shorts:
+        start = float(clip.get("start", 0.0))
+        end = float(clip.get("end", start + 30.0))
+
+        audio_energy = _compute_audio_energy_score(video_path, start, end)
+        visual_hook = _compute_visual_hook_score(video_path, start, end)
+
+        sb = clip.get("score_breakdown")
+        if not isinstance(sb, dict):
+            sb = {}
+
+        ai_total = 0.0
+        try:
+            ai_total = float(sb.get("total_score") or 0.0)
+        except (ValueError, TypeError):
+            pass
+
+        new_total = max(0, min(100, int(round(
+            ai_total * 0.60 + audio_energy * 0.20 + visual_hook * 0.20
+        ))))
+
+        sb["audio_energy"] = audio_energy
+        sb["visual_hook_score"] = visual_hook
+        sb["total_score"] = new_total
+        clip["score_breakdown"] = sb
+        print(
+            f"   📊 [{start:.1f}s-{end:.1f}s] "
+            f"ai_base={ai_total:.0f} audio={audio_energy} visual={visual_hook} → total={new_total}"
+        )
+
+    clips_data["shorts"] = shorts
+    return clips_data
+
+
+def _extract_best_thumbnail_frame(
+    clip_video_path: str,
+    output_path: str,
+    sample_count: int = 12,
+) -> bool:
+    """
+    Extract the best thumbnail frame from a rendered clip.
+    Scores each sampled frame by face prominence (MediaPipe) + sharpness (Laplacian).
+    Saves the winner as JPEG. Returns True on success.
+    """
+    cap = cv2.VideoCapture(clip_video_path)
+    if not cap.isOpened():
+        return False
+    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    if total_frames <= 0:
+        cap.release()
+        return False
+    duration = total_frames / fps
+    step = duration / max(1, sample_count + 1)
+
+    best_frame = None
+    best_score = -1.0
+
+    for i in range(1, sample_count + 1):
+        t = i * step
+        cap.set(cv2.CAP_PROP_POS_FRAMES, int(t * fps))
+        ret, frame = cap.read()
+        if not ret or frame is None:
+            continue
+        try:
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            det_result = _get_face_detection().process(rgb)
+            face_score = 0
+            if det_result.detections:
+                largest = max(
+                    det_result.detections,
+                    key=lambda d: (
+                        d.location_data.relative_bounding_box.width
+                        * d.location_data.relative_bounding_box.height
+                    ),
+                )
+                bb = largest.location_data.relative_bounding_box
+                face_score = min(100, int(bb.width * bb.height / 0.15 * 100))
+        except Exception:
+            face_score = 0
+        # Sharpness
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        sharpness = min(100, int(cv2.Laplacian(gray, cv2.CV_64F).var() / 5.0))
+        score = face_score * 0.7 + sharpness * 0.3
+        if score > best_score:
+            best_score = score
+            best_frame = frame.copy()
+
+    cap.release()
+    if best_frame is not None:
+        cv2.imwrite(output_path, best_frame, [cv2.IMWRITE_JPEG_QUALITY, 90])
+        return True
+    return False
+
+
 def _localized_clip_defaults(language_code: Optional[str]):
     lang = str(language_code or "").lower()
     if lang.startswith("id"):
@@ -1685,6 +2205,7 @@ def _normalize_clip_metadata(clip: Dict, index: int, language_code: Optional[str
     normalized["video_description_for_tiktok"] = tiktok_desc or cta
     normalized["video_description_for_instagram"] = instagram_desc or normalized["video_description_for_tiktok"]
     normalized = normalize_clip_scoring(normalized)
+    normalized = ensure_hook_variants(normalized)
     return normalized
 
 
@@ -1856,7 +2377,7 @@ def _normalize_clips_result(result_json, transcript_result, video_duration):
             language_code=language_code,
         )
 
-        if any(_clip_overlap_ratio(clip_payload, existing) >= 0.85 for existing in normalized_clips):
+        if any(_clip_overlap_ratio(clip_payload, existing) >= 0.40 for existing in normalized_clips):
             continue
         normalized_clips.append(clip_payload)
 
@@ -2434,6 +2955,16 @@ if __name__ == '__main__':
     if duration > 0:
         print(f"🎞️ Source duration: {duration:.2f}s")
 
+    # Detect display orientation (handles rotation metadata from phone uploads).
+    source_info = get_source_display_info(input_video)
+    _src_mode = "PORTRAIT_PRESERVE" if source_info["is_display_portrait"] else "ACTIVE_REFRAME"
+    print(
+        f"📐 Source: raw={source_info['raw_width']}x{source_info['raw_height']} "
+        f"rotation={source_info['rotation']} "
+        f"display={source_info['display_width']}x{source_info['display_height']} "
+        f"mode={_src_mode}"
+    )
+
     # 2. Decision: Analyze clips or process whole?
     transcript_cache_path = os.path.join(output_dir, TRANSCRIPT_CACHE_FILE)
     metadata_file = os.path.join(output_dir, f"{video_title}_metadata.json")
@@ -2441,7 +2972,14 @@ if __name__ == '__main__':
     if args.skip_analysis:
         print("⏩ Skipping analysis, processing entire video...")
         output_file = args.output if args.output else os.path.join(output_dir, f"{video_title}_vertical.mp4")
-        process_video_to_vertical(input_video, output_file, source_duration_sec=duration)
+        _, _skip_profile = get_render_profile(video_duration_sec=duration)
+        if source_info["is_display_portrait"]:
+            print("   📱 Portrait source: using preserve-orientation export (no active tracking).")
+            export_portrait_clip_preserve_orientation(
+                input_video, output_file, 0.0, duration, _skip_profile
+            )
+        else:
+            process_video_to_vertical(input_video, output_file, source_duration_sec=duration)
     else:
         # 3. Transcribe
         transcript = None
@@ -2469,11 +3007,22 @@ if __name__ == '__main__':
                     provider=ai_provider,
                     video_duration=duration,
                 )
-        
+                # Refine boundaries to nearest audio silence (prevents mid-word cuts).
+                clips_data = _refine_clip_boundaries_with_silence(clips_data, input_video)
+                # Enrich each clip with audio-energy + visual-hook computed scores.
+                clips_data = _enrich_clips_with_av_scores(clips_data, input_video)
+
         if not clips_data or 'shorts' not in clips_data:
             print("❌ Failed to identify clips. Converting whole video as fallback.")
             output_file = os.path.join(output_dir, f"{video_title}_vertical.mp4")
-            process_video_to_vertical(input_video, output_file, source_duration_sec=duration)
+            _, _fb_profile = get_render_profile(video_duration_sec=duration)
+            if source_info["is_display_portrait"]:
+                print("   📱 Portrait source fallback: preserve-orientation export.")
+                export_portrait_clip_preserve_orientation(
+                    input_video, output_file, 0.0, duration, _fb_profile
+                )
+            else:
+                process_video_to_vertical(input_video, output_file, source_duration_sec=duration)
         else:
             print(f"🔥 Found {len(clips_data['shorts'])} viral clips!")
             
@@ -2494,82 +3043,100 @@ if __name__ == '__main__':
                 end = clip['end']
                 print(f"\n🎬 Processing Clip {i+1}: {start}s - {end}s")
                 print(f"   Title: {clip.get('video_title_for_youtube_short', 'No Title')}")
-                
-                # Cut clip
+
                 clip_filename = f"{video_title}_clip_{i+1}.mp4"
                 clip_temp_path = os.path.join(output_dir, f"temp_{clip_filename}")
                 clip_final_path = os.path.join(output_dir, clip_filename)
+                thumb_base = os.path.splitext(clip_filename)[0]
+                thumb_path = os.path.join(output_dir, f"{thumb_base}_thumbnail.jpg")
 
-                fast_trim_enabled = os.getenv("SHORTS_FAST_TRIM_COPY", "false").lower() in ("1", "true", "yes")
-                cut_result = None
-
-                if fast_trim_enabled:
-                    print("   ⚡ Fast trim: stream-copy mode")
-                    cut_command = [
-                        'ffmpeg', '-y',
-                        '-ss', str(start),
-                        '-to', str(end),
-                        '-i', input_video,
-                        '-c', 'copy',
-                        '-avoid_negative_ts', 'make_zero',
-                        '-movflags', '+faststart',
-                        clip_temp_path
-                    ]
-                    cut_result = subprocess.run(cut_command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-                    if cut_result.returncode != 0:
-                        print("   ⚠️ Fast trim failed, fallback ke precise re-encode trim...")
-                    elif not _has_video_stream(clip_temp_path):
-                        print("   ⚠️ Fast trim produced audio-only clip, fallback ke precise re-encode trim...")
-                        cut_result = None
+                if source_info["is_display_portrait"]:
+                    # Portrait source: single-pass ffmpeg export with autorotate + scale/pad.
+                    # Never use process_video_to_vertical() on already-vertical content.
+                    print("   📱 Portrait source → PORTRAIT_PRESERVE export")
+                    success = export_portrait_clip_preserve_orientation(
+                        input_video, clip_final_path, start, end, render_profile
+                    )
+                    if success:
+                        clip["video_url"] = clip_filename
+                        print(f"   ✅ Clip {i+1} ready: {clip_final_path}")
                     else:
-                        clip_codec = _get_video_codec(clip_temp_path)
-                        if clip_codec == "av1":
-                            print("   ⚠️ Fast trim kept AV1 stream; fallback ke re-encode H264 untuk stabilitas decode...")
-                            cut_result = None
+                        print(f"   ❌ Portrait export failed for clip {i+1}, skipping.")
+                        continue
+                else:
+                    # Landscape source: trim temp clip then active-tracking reframe.
+                    fast_trim_enabled = os.getenv("SHORTS_FAST_TRIM_COPY", "false").lower() in ("1", "true", "yes")
+                    cut_result = None
 
-                if (not fast_trim_enabled) or (cut_result is None) or (cut_result.returncode != 0):
-                    # Precise trim fallback (slower, frame-accurate)
-                    cut_command = [
-                        'ffmpeg', '-y',
-                        '-ss', str(start),
-                        '-to', str(end),
-                        '-i', input_video,
-                        '-c:v', 'libx264',
-                        '-crf', render_profile["cut_crf"],
-                        '-preset', render_profile["cut_preset"],
-                        *_ffmpeg_threads_args(),
-                        '-pix_fmt', 'yuv420p',
-                        '-c:a', 'aac', '-b:a', render_profile["audio_bitrate"],
-                        '-movflags', '+faststart',
-                        clip_temp_path
-                    ]
-                    cut_result = subprocess.run(cut_command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-                
-                if cut_result and cut_result.returncode == 0 and not _has_video_stream(clip_temp_path):
-                    print("   ❌ Trim result has no valid video stream. Skipping this clip.")
+                    if fast_trim_enabled:
+                        print("   ⚡ Fast trim: stream-copy mode")
+                        cut_command = [
+                            'ffmpeg', '-y',
+                            '-ss', str(start),
+                            '-to', str(end),
+                            '-i', input_video,
+                            '-c', 'copy',
+                            '-avoid_negative_ts', 'make_zero',
+                            '-movflags', '+faststart',
+                            clip_temp_path
+                        ]
+                        cut_result = subprocess.run(cut_command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                        if cut_result.returncode != 0:
+                            print("   ⚠️ Fast trim failed, fallback ke precise re-encode trim...")
+                        elif not _has_video_stream(clip_temp_path):
+                            print("   ⚠️ Fast trim produced audio-only clip, fallback ke precise re-encode trim...")
+                            cut_result = None
+                        else:
+                            clip_codec = _get_video_codec(clip_temp_path)
+                            if clip_codec == "av1":
+                                print("   ⚠️ Fast trim kept AV1 stream; fallback ke re-encode H264 untuk stabilitas decode...")
+                                cut_result = None
+
+                    if (not fast_trim_enabled) or (cut_result is None) or (cut_result.returncode != 0):
+                        cut_command = [
+                            'ffmpeg', '-y',
+                            '-ss', str(start),
+                            '-to', str(end),
+                            '-i', input_video,
+                            '-c:v', 'libx264',
+                            '-crf', render_profile["cut_crf"],
+                            '-preset', render_profile["cut_preset"],
+                            *_ffmpeg_threads_args(),
+                            '-pix_fmt', 'yuv420p',
+                            '-c:a', 'aac', '-b:a', render_profile["audio_bitrate"],
+                            '-movflags', '+faststart',
+                            clip_temp_path
+                        ]
+                        cut_result = subprocess.run(cut_command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+
+                    if cut_result and cut_result.returncode == 0 and not _has_video_stream(clip_temp_path):
+                        print("   ❌ Trim result has no valid video stream. Skipping this clip.")
+                        if os.path.exists(clip_temp_path):
+                            os.remove(clip_temp_path)
+                        continue
+
+                    if not cut_result or cut_result.returncode != 0:
+                        stderr_msg = cut_result.stderr.decode(errors='ignore') if cut_result else "unknown ffmpeg error"
+                        print(f"   ❌ Clip trim failed: {stderr_msg}")
+                        continue
+
+                    success = process_video_to_vertical(
+                        clip_temp_path,
+                        clip_final_path,
+                        source_duration_sec=duration,
+                    )
+                    if success:
+                        clip["video_url"] = clip_filename
+                        print(f"   ✅ Clip {i+1} ready: {clip_final_path}")
+
                     if os.path.exists(clip_temp_path):
                         os.remove(clip_temp_path)
-                    continue
 
-                if not cut_result or cut_result.returncode != 0:
-                    stderr_msg = cut_result.stderr.decode(errors='ignore') if cut_result else "unknown ffmpeg error"
-                    print(f"   ❌ Clip trim failed: {stderr_msg}")
-                    continue
-                
-                # Process vertical
-                success = process_video_to_vertical(
-                    clip_temp_path,
-                    clip_final_path,
-                    source_duration_sec=duration,
-                )
-                
-                if success:
-                    clip["video_url"] = clip_filename
-                    print(f"   ✅ Clip {i+1} ready: {clip_final_path}")
-                
-                # Clean up temp cut
-                if os.path.exists(clip_temp_path):
-                    os.remove(clip_temp_path)
+                # Extract best thumbnail frame from the rendered clip.
+                if clip.get("video_url") and os.path.exists(clip_final_path):
+                    if _extract_best_thumbnail_frame(clip_final_path, thumb_path):
+                        clip["thumbnail_filename"] = f"{thumb_base}_thumbnail.jpg"
+                        print(f"   🖼️  Thumbnail saved: {thumb_path}")
 
             rendered_ok = sum(1 for c in clips_data.get("shorts", []) if c.get("video_url"))
             if rendered_ok == 0:

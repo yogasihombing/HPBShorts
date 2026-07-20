@@ -1,9 +1,9 @@
-import { renderMediaOnWeb } from '@remotion/web-renderer';
-import { ShortVideo } from '../remotion/compositions/ShortVideo';
-
 /**
  * Renders a Remotion composition directly in the browser using WebCodecs.
  * Returns a blob URL to the rendered MP4.
+ *
+ * @remotion/web-renderer and ShortVideo are loaded lazily on first render call
+ * so they don't bloat the initial bundle.
  *
  * @param {object} params
  * @param {string} params.videoUrl - Source video URL
@@ -24,6 +24,11 @@ export async function renderInBrowser({
     onProgress,
     signal,
 }) {
+    const [{ renderMediaOnWeb }, { ShortVideo }] = await Promise.all([
+        import('@remotion/web-renderer'),
+        import('../remotion/compositions/ShortVideo'),
+    ]);
+
     const fps = 30;
     const durationInFrames = Math.max(1, Math.round(durationInSeconds * fps));
 

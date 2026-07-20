@@ -78,6 +78,7 @@ class QualityGatePublishIntegrationTests(unittest.TestCase):
             with patch.object(legacy_app, "OUTPUT_DIR", tmpdir), patch.object(legacy_app, "PUBLISH_QA_ENABLED", False), patch.object(legacy_app.httpx, "Client", _DummyClient):
                 out = asyncio.run(legacy_app.post_to_socials(req))
             self.assertEqual(out["quality_gate_v2"]["status"], "warning")
+            self.assertEqual(out["qa_status"], "warning")
             self.assertEqual(_DummyClient.calls, 1)
 
     def test_batch_publish_partial_with_blocked_warning_passed(self):
@@ -103,6 +104,8 @@ class QualityGatePublishIntegrationTests(unittest.TestCase):
                 out = asyncio.run(legacy_app.batch_publish(req))
             self.assertEqual(out["summary"]["failed"], 1)
             self.assertEqual(out["summary"]["success"], 2)
+            qa_map = {item["clip_id"]: item.get("qa_status") for item in out["results"]}
+            self.assertEqual(qa_map.get("clip_2"), "blocked")
 
     def test_idempotent_already_published(self):
         _DummyClient.calls = 0

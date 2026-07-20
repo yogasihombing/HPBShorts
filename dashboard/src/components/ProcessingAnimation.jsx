@@ -4,13 +4,18 @@ import { Scan, Scissors, Activity, Radio, CheckCircle, Play } from 'lucide-react
 const ProcessingAnimation = ({ media, isComplete, isJobPaused = false, syncedTime, isSyncedPlaying, syncTrigger, aiProvider, aiModel }) => {
   const [videoSrc, setVideoSrc] = useState(null);
   const [isYouTube, setIsYouTube] = useState(false);
+  const [isPortraitSource, setIsPortraitSource] = useState(false);
   const videoRef = useRef(null);
   const iframeRef = useRef(null);
 
   useEffect(() => {
+    setIsPortraitSource(false);
+    setIsYouTube(false);
+    setVideoSrc(null);
     if (!media) return;
 
     if (media.type === 'file') {
+      setIsYouTube(false);
       const url = URL.createObjectURL(media.payload);
       setVideoSrc(url);
       return () => URL.revokeObjectURL(url);
@@ -20,6 +25,13 @@ const ProcessingAnimation = ({ media, isComplete, isJobPaused = false, syncedTim
       setVideoSrc(videoId);
     }
   }, [media]);
+
+  const handleLoadedMetadata = (e) => {
+    const { videoWidth, videoHeight } = e.target;
+    if (videoWidth > 0 && videoHeight > 0) {
+      setIsPortraitSource(videoWidth / videoHeight <= 0.7);
+    }
+  };
 
   // Handle Sync Playback for Local Video
   useEffect(() => {
@@ -150,8 +162,12 @@ const ProcessingAnimation = ({ media, isComplete, isJobPaused = false, syncedTim
     return 'UNKNOWN';
   })();
 
+  const outerWrapperClass = isPortraitSource
+    ? 'relative w-full max-w-[420px] mx-auto mb-8 aspect-[9/16] max-h-[70vh]'
+    : 'relative w-full mb-8 aspect-video';
+
   return (
-    <div className="relative w-full mb-8" style={{ paddingTop: '56.25%' }}>
+    <div className={outerWrapperClass}>
     <div className={containerClasses}>
       {/* Video Layer */}
       <div className={`absolute inset-0 transition-all duration-700 ${getVideoOpacityClass()}`}>
@@ -174,6 +190,7 @@ const ProcessingAnimation = ({ media, isComplete, isJobPaused = false, syncedTim
             muted
             loop
             playsInline
+            onLoadedMetadata={handleLoadedMetadata}
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center bg-zinc-900">

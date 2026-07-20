@@ -16,7 +16,7 @@
 
 ## Jadwal cron backup harian (contoh)
 ```cron
-0 2 * * * cd /opt/openshorts && /bin/bash scripts/backup_db.sh >> /var/log/ai-video-backup.log 2>&1
+0 2 * * * cd /opt/hpbshorts && /bin/bash scripts/backup_db.sh >> /var/log/ai-video-backup.log 2>&1
 ```
 
 ## Copy backup keluar VPS

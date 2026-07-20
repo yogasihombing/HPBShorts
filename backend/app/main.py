@@ -10,6 +10,12 @@ from .api.routes.health import router as health_router
 from .api.routes.ai_video import router as ai_video_router
 from .api.routes.admin_ai_video import router as admin_ai_video_router
 from .api.routes.legacy_clip_compat import router as legacy_clip_compat_router
+from .api.routes.budget import router as budget_router
+from .api.routes.clip_export import router as clip_export_router
+from .api.routes.pages import router as pages_router
+from .api.routes.thumbnail import router as thumbnail_router
+from .api.routes.saasshorts import router as saasshorts_router
+from .api.routes.job_ws import router as job_ws_router
 from .core.config import get_settings
 from .core.errors import AppError, app_error_handler
 from . import legacy_app as legacy
@@ -32,6 +38,12 @@ app.include_router(health_router)
 app.include_router(ai_video_router)
 app.include_router(admin_ai_video_router)
 app.include_router(legacy_clip_compat_router)
+app.include_router(budget_router)
+app.include_router(clip_export_router)
+app.include_router(pages_router)
+app.include_router(thumbnail_router)
+app.include_router(saasshorts_router)
+app.include_router(job_ws_router)
 
 
 @app.on_event("startup")
